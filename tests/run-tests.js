@@ -688,6 +688,29 @@ test('U4. Administrador aprova, troca papel, recusa (bloqueia) e reativa; não m
   assert.strictEqual(linha[5], adm); assert.ok(linha[6]);
 });
 
+test('U5. Toda gravação de usuários faz flush antes de soltar a trava', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet; const adm = 'admin@escritorio-exemplo.local';
+  const confere = (fn) => {
+    env.events.length = 0;
+    fn();
+    assert.deepStrictEqual([...env.events], ['flush', 'releaseLock']);
+  };
+  confere(() => env.api.requestAccess_(ss, 'novo@gmail.com', 'Novo'));
+  confere(() => env.api.setUser_(ss, adm, { email: 'novo@gmail.com', action: 'approve', role: 'EDITOR' }));
+  confere(() => env.api.setUser_(ss, adm, { email: 'outro@gmail.com', action: 'add', role: 'VIEWER' }));
+});
+
+test('U6. Cabeçalho estragado não tira o administrador fixo; os demais ficam sem acesso', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet;
+  env.putUserRow(['ed@x.com', '', 'Editor', 'Ativo', '', '', '']);
+  ss.getSheetByName('Usuários').rows[0][0].value = 'E-mail ';
+  const adm = env.api.resolveAccessForEmail_(ss, 'admin@escritorio-exemplo.local');
+  assert.deepStrictEqual([adm.status, adm.role, adm.isAdmin], ['ATIVO', 'ADMIN', true]);
+  assert.throws(() => env.api.resolveAccessForEmail_(ss, 'ed@x.com'), (e) => e.appCode === 'CONFIG_ERROR');
+});
+
 (async function main() {
   let passed = 0;
   let failed = 0;

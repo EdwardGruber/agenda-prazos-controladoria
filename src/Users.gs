@@ -140,6 +140,8 @@ function accessFromEntry_(email, entry) {
 function resolveAccessForEmail_(ss, email) {
   var key = normalizeUserEmail_(email);
   if (!key) return accessFromEntry_('', null);
+  // Administrador fixo vale mesmo com a aba apagada ou com o cabeçalho estragado.
+  if (isFixedAdmin_(key)) return accessFromEntry_(key, null);
   var entry = collapseUserRows_(readUserRows_(ss)).filter(function (e) { return e.email === key; })[0] || null;
   return accessFromEntry_(key, entry);
 }
@@ -191,6 +193,8 @@ function appendUserRow_(aba, cells) {
 }
 
 function releaseUsersLock_(lock) {
+  // Grava de verdade antes de soltar a trava: quem pegar a trava depois tem de ler a aba já atualizada.
+  SpreadsheetApp.flush();
   if (lock && typeof lock.releaseLock === 'function') lock.releaseLock();
 }
 

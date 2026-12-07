@@ -248,6 +248,7 @@ function createGasRuntime(options = {}) {
       ADMIN_EMAILS: 'admin@escritorio-exemplo.local'
     },
     tokenInfo: null,
+    events: [], // ordem de flush e releaseLock, para os testes conferirem
     spreadsheets: {}
   };
 
@@ -364,7 +365,7 @@ function createGasRuntime(options = {}) {
       getActiveSpreadsheet() {
         return runtime.spreadsheets[spreadsheetId];
       },
-      flush() {}
+      flush() { runtime.events.push('flush'); }
     },
     Sheets: { Spreadsheets: {
       batchUpdate(batch, id) {
@@ -438,14 +439,14 @@ function createGasRuntime(options = {}) {
         return {
           tryLock() { return true; },
           waitLock() {},
-          releaseLock() {}
+          releaseLock() { runtime.events.push('releaseLock'); }
         };
       },
       getScriptLock() {
         return {
           tryLock() { return true; },
           waitLock() {},
-          releaseLock() {}
+          releaseLock() { runtime.events.push('releaseLock'); }
         };
       }
     },
@@ -564,6 +565,7 @@ function createGasRuntime(options = {}) {
   return {
     api: sandbox,
     usersRows,
+    events: runtime.events,
     putUserRow,
     sheet,
     spreadsheet,
