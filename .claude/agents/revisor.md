@@ -33,7 +33,7 @@ Você recebe os artefatos, não as conclusões de quem fez o trabalho, e não de
      - o `--saida`: nunca grava por cima de arquivo que não criou, nunca dentro do projeto, e não deixa arquivo vazio quando o envio falha;
      - códigos de saída: batem com a docstring e com o que os agentes `revisor-gemini` e `revisor-gpt` esperam?
      - modelo e esforço fixos, como o `CLAUDE.md` registra.
-   - **Esquema, agentes e publicação** (`CLAUDE.md`, `.claude/agents/`, `README.md`, `.github/workflows/`, `package.json`, `.gitignore`, `.claspignore`, `.clasp.json.example`):
+   - **Esquema, agentes, skills e publicação** (`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`, `README.md`, `.github/workflows/`, `package.json`, `.gitignore`, `.claspignore`, `.clasp.json.example`):
      - coerência com as regras invioláveis;
      - coerência entre a operação, o agente e o script: nomes de opções, limites, caminhos, formatos de relatório;
      - o `.gitignore` bloqueia credenciais e dados reais; o `.claspignore` só deixa ir `src/`; o fluxo do GitHub Pages testa antes e publica só `dist/`;

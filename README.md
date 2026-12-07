@@ -52,8 +52,9 @@ agenda-prazos-controladoria/
 ├── tests/
 │   └── run-tests.js                       # Testes automatizados ponta a ponta
 ├── conserto/                              # Pontes da revisão por três modelos (Gemini via agy, GPT via Codex CLI)
-├── .claude/agents/                        # Agentes do conserto (revisor, revisor-gemini, revisor-gpt, consertador)
-├── CLAUDE.md                              # Regras para os agentes e a operação de conserto
+├── .claude/agents/                        # Agentes do conserto (revisor, revisor-gemini, revisor-gpt, consertador) e o arquiteto do front-end
+├── .claude/skills/                        # Skills de front-end do arquiteto (três do projeto e cinco de fora, com ORIGEM.md)
+├── CLAUDE.md                              # Regras para os agentes e as operações (conserto e arquiteto)
 ├── .clasp.json.example                    # Modelo de configuração do clasp (nunca versionar .clasp.json real)
 ├── .claspignore                           # Restringe o push do clasp à pasta src/
 └── .gitignore                             # Bloqueia credenciais, .clasp.json e arquivos .xlsx
