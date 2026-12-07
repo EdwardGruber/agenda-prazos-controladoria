@@ -373,7 +373,7 @@ test('9. Planilha nova sem coluna ID_CONTROLE_APP permite leitura por VIEWER e i
  * 10. Teste HTTP ponta a ponta do servidor de demonstração local
  * ========================================================================= */
 test('10. Servidor demo local responde HTML com banner visível e endpoints RPC funcionais', async () => {
-  const { server } = require('../local-demo/server');
+  const { server, RPC_METHODS } = require('../local-demo/server');
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -408,6 +408,10 @@ test('10. Servidor demo local responde HTML com banner visível e endpoints RPC 
     assert.strictEqual(htmlRes.status, 200);
     assert.ok(htmlRes.body.includes('Modo Demonstração Local'));
     assert.ok(htmlRes.body.includes('Agenda de Prazos — Controladoria'));
+    // A ponte google.script.run serve todos os métodos do /api/rpc (inclusive os de usuários)
+    for (const m of ['apiListUsers', 'apiSetUser', ...RPC_METHODS]) {
+      assert.ok(htmlRes.body.includes("invoke('" + m + "'"), 'ponte sem ' + m);
+    }
 
     const loadRes = await httpReq('POST', '/api/rpc', { method: 'apiGetAgendaData' });
     const loadJson = JSON.parse(loadRes.body);

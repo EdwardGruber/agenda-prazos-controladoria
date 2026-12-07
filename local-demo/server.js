@@ -21,12 +21,18 @@ const DEMO_PROFILES = {
   VIEWER: { email: 'consulta@escritorio-exemplo.local', perm: 'VIEW' }
 };
 
+// Métodos que a interface chama: a ponte google.script.run e a lista de /api/rpc saem desta lista.
+const RPC_METHODS = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption', 'apiListUsers', 'apiSetUser'];
+
 function renderLocalHtml() {
   let html = fs.readFileSync(path.join(SRC_DIR, 'Index.html'), 'utf8');
   const styles = fs.readFileSync(path.join(SRC_DIR, 'Styles.html'), 'utf8');
   const appScript = fs.readFileSync(path.join(SRC_DIR, 'AppScript.html'), 'utf8');
 
   // Ponte leve que emula google.script.run usando o backend local em /api/rpc
+  const runnerMethods = RPC_METHODS.map((m) =>
+    `          ${m}: function (payload) { invoke('${m}', payload, successCb, failureCb); }`
+  ).join(',\n');
   const localBridgeScript = `
 <script>
 window.google = {
@@ -40,17 +46,7 @@ window.google = {
           withFailureHandler: function (fn) {
             return createRunner(successCb, fn);
           },
-          apiGetAgendaData: function () {
-            invoke('apiGetAgendaData', undefined, successCb, failureCb);
-          },
-          apiSaveRecord: function (payload) {
-            invoke('apiSaveRecord', payload, successCb, failureCb);
-          },
-          apiCreateRecord: function (payload) { invoke('apiCreateRecord', payload, successCb, failureCb); },
-          apiChangeOption: function (payload) { invoke('apiChangeOption', payload, successCb, failureCb); },
-          apiEnsureStableIds: function () {
-            invoke('apiEnsureStableIds', undefined, successCb, failureCb);
-          }
+${runnerMethods}
         };
       }
       function invoke(method, payload, successCb, failureCb) {
@@ -122,7 +118,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/rpc') {
       const body = await readJsonBody(req);
       const method = body.method;
-      const allowed = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption', 'apiListUsers', 'apiSetUser'];
+      const allowed = RPC_METHODS;
 
       if (!allowed.includes(method) || typeof runtime.api[method] !== 'function') {
         sendJson(res, 400, { ok: false, code: 'BAD_METHOD', message: 'Método inválido: ' + method });
@@ -200,4 +196,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, runtime };
+module.exports = { server, runtime, RPC_METHODS };
