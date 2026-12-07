@@ -27,7 +27,12 @@ database-credentials*
 !sample-data/agenda-controladoria-exemplo.csv
 data-real/
 
+# Configuração local do Claude Code (permissões da máquina)
+.claude/settings.local.json
+
 # Dependências e arquivos temporários
+__pycache__/
+*.pyc
 node_modules/
 dist/
 npm-debug.log*

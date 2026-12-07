@@ -51,6 +51,9 @@ agenda-prazos-controladoria/
 │   └── mock-records.js                    # Massa fictícia de direito bancário usada no demo e nos testes
 ├── tests/
 │   └── run-tests.js                       # Testes automatizados ponta a ponta
+├── conserto/                              # Pontes da revisão por três modelos (Gemini via agy, GPT via Codex CLI)
+├── .claude/agents/                        # Agentes do conserto (revisor, revisor-gemini, revisor-gpt, consertador)
+├── CLAUDE.md                              # Regras para os agentes e a operação de conserto
 ├── .clasp.json.example                    # Modelo de configuração do clasp (nunca versionar .clasp.json real)
 ├── .claspignore                           # Restringe o push do clasp à pasta src/
 └── .gitignore                             # Bloqueia credenciais, .clasp.json e arquivos .xlsx
