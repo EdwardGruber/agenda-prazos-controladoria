@@ -4,7 +4,7 @@ Aplicação web em **Google Apps Script + HTML/CSS/JavaScript** conectada ao **G
 
 - **Código e exemplos fictícios** ficam neste repositório (sem dados reais e sem credenciais).
 - **Dados reais** ficam exclusivamente no Google Drive do escritório.
-- **Execução hospedada no Google** (`USER_ACCESSING`), funcionando com o computador desligado e respeitando as permissões individuais de leitura ou edição na planilha.
+- **Execução hospedada no Google** com a conta do escritório (`USER_DEPLOYING`), funcionando com o computador desligado. A planilha não é compartilhada com cada integrante: o papel de cada pessoa (Leitor, Editor ou Administrador) vem da aba **Usuários** da própria planilha e é conferido pelo servidor a cada chamada.
 
 ---
 
@@ -15,9 +15,9 @@ A versão instalável usa o GitHub Pages para a interface e a conta Google de ca
 ### Publicar a versão instalável
 
 1. Prepare a planilha conforme a seção 2. Envie o código de `src/` ao Apps Script e configure as propriedades da seção 3, passos A a C.
-2. No Google Cloud, use um projeto padrão do escritório, ative a **Google Apps Script API** e vincule o mesmo número de projeto em **Configurações do projeto** no Apps Script. Configure a tela de consentimento OAuth e os escopos de `src/appsscript.json`. Para um aplicativo interno do Workspace, selecione o público interno. Em teste com público externo, cadastre os e-mails de teste.
+2. No Google Cloud, use um projeto padrão do escritório e configure a tela de consentimento OAuth só com os escopos de identidade (`openid`, `email`, `profile`). Os escopos de `src/appsscript.json` são autorizados uma única vez pelo dono do script, e não por cada integrante. O projeto do Cloud não precisa ser vinculado ao Apps Script.
 3. Crie um **ID do cliente OAuth** do tipo **Aplicativo da Web**. Em origens JavaScript autorizadas, inclua `https://edwardgruber.github.io`. Para testar localmente, inclua também `http://localhost:8080`.
-4. No Apps Script, use **Implantar → Nova implantação → Executável da API**. Autorize o público do escritório e copie o **ID da implantação**. O passo D, mais abaixo, serve para quem também quer usar a interface hospedada pelo Google.
+4. No Apps Script, publique o **App da Web** conforme o passo D da seção 3 e copie o endereço `.../exec`. A implantação **Executável da API** deixou de ser usada.
 5. No repositório GitHub, em **Settings → Secrets and variables → Actions → Variables**, crie `GOOGLE_CLIENT_ID` e `APPS_SCRIPT_DEPLOYMENT_ID`. Esses identificadores fazem parte da interface pública. O ID da planilha fica nas propriedades do Apps Script.
 6. Em **Settings → Pages → Source**, selecione **GitHub Actions**. Envie as mudanças para `main` ou execute **Publicar agenda no GitHub Pages** na aba Actions. O fluxo testa o projeto e publica apenas o conteúdo gerado em `dist/`. Em atualizações do servidor, publique também a nova versão do executável no Apps Script.
 7. Abra `https://edwardgruber.github.io/agenda-prazos-controladoria/`, entre com a conta Google e confira a agenda com um editor e um leitor. No Android ou computador, use o comando de instalação do navegador. No iPhone, abra no Safari e escolha **Compartilhar → Adicionar à Tela de Início**.
@@ -28,18 +28,21 @@ Para conferir a versão estática local, execute `npm run build:pages` e `python
 
 ### Atualizar uma agenda já publicada
 
-No mesmo projeto Google Cloud do login, ative **Google Sheets API**. O manifesto já declara o serviço avançado Sheets v4. Atualize o projeto Apps Script com os arquivos de `src/`, incluindo `Management.gs` e `appsscript.json`. Em **Implantar → Gerenciar implantações**, edite o **Executável da API** existente e selecione **Nova versão → Implantar** para manter o mesmo identificador. Publique a interface pelo fluxo GitHub Pages. A planilha atual e os IDs existentes podem ser usados diretamente.
+O manifesto declara o serviço avançado Sheets v4, que roda com a conta do dono do script. Atualize o projeto Apps Script com os arquivos de `src/`, incluindo `Management.gs`, `Access.gs`, `Users.gs` e `appsscript.json`, e confira as propriedades do passo C da seção 3. Em **Implantar → Gerenciar implantações**, edite o **App da Web** e selecione **Nova versão → Implantar** para manter o mesmo endereço `.../exec`. Publique a interface pelo fluxo GitHub Pages. A planilha atual e os IDs existentes podem ser usados diretamente.
 
 ## Estrutura do projeto
 
 ```text
 agenda-prazos-controladoria/
 ├── src/                                   # Código enviado ao Google Apps Script (rootDir do clasp)
-│   ├── appsscript.json                    # Manifesto (America/Sao_Paulo, executeAs: USER_ACCESSING)
+│   ├── appsscript.json                    # Manifesto (America/Sao_Paulo, executeAs: USER_DEPLOYING, acesso anônimo)
 │   ├── Config.gs                          # Leitura de ScriptProperties (SPREADSHEET_ID, SHEET_NAME) e mapa A..P
 │   ├── Domain.gs                          # Regras de datas BR, processo, visão diária e controle de conflito
-│   ├── SheetRepository.gs                 # Acesso ao Google Planilhas, permissões, ID estável (Q) e gravação seletiva
-│   ├── Code.gs                            # Entrypoint Web App (doGet + endpoints google.script.run)
+│   ├── SheetRepository.gs                 # Acesso ao Google Planilhas, acesso da chamada, ID estável (Q) e gravação seletiva
+│   ├── Management.gs                      # Histórico da Agenda, listas gerenciadas e cadastro de processos
+│   ├── Access.gs                          # Sessão assinada (SESSION_SECRET) e conferência do login do Google
+│   ├── Users.gs                           # Aba Usuários: papéis, pedidos de acesso e ações do administrador
+│   ├── Code.gs                            # Entrada única doPost (sessão e papel por método) e aviso do doGet
 │   ├── Index.html                         # Interface desktop de consulta, filtros e edição
 │   ├── Styles.html                        # Estilos da tabela, badges, modal e banner de demonstração
 │   └── AppScript.html                     # Lógica de interface, filtros locais e confirmação antes de gravar
@@ -91,9 +94,7 @@ A barra superior laranja (**MODO DEMONSTRAÇÃO LOCAL**) deixa explícito que a 
 2. Confira se a aba de origem tem os cabeçalhos na linha 1 nas colunas **A a P**:
    `3 | Tribunal | Fim do Prazo | Prazo limite para juntada | Número do Processo | Cliente | Próximos passos | Priorização | Tipo | Última atualização | Data fatal | Data da juntada | Observação | Protocolado | Responsavel | Observação`
 3. Mantenha a coluna **E (`Número do Processo`)** formatada como **Texto simples** para preservar zeros à esquerda.
-4. Compartilhe a planilha com a equipe usando as permissões nativas do Google Drive:
-   - **Editor**: pode consultar e salvar alterações pelo app;
-   - **Leitor (Visualizador)**: pode consultar, pesquisar e filtrar, mas o servidor bloqueia qualquer gravação.
+4. Não é preciso compartilhar a planilha com a equipe: o app grava com a conta do escritório e o papel de cada pessoa fica na aba **Usuários** (ver "Papéis e pedido de acesso", na seção 3). Recomenda-se tirar o compartilhamento individual e proteger as abas **Usuários** e **Histórico da Agenda** para o dono, porque quem tem a planilha compartilhada entra por fora do app.
 5. Anote o **ID da planilha** (trecho entre `/d/` e `/edit` na URL do Google Planilhas) e o **nome exato da aba** (ex.: `Prazos`).
 
 ---
@@ -130,17 +131,34 @@ Opção 2 (vincular a um projeto já criado):
    - `SPREADSHEET_ID` = `<ID da cópia de trabalho no Google Planilhas>`
    - `SHEET_NAME` = `<Nome exato da aba de origem>`
    - `TIMEZONE` = `America/Sao_Paulo`
-3. No editor, execute a função **`garantirIdsNaPlanilha`** uma vez para criar a coluna técnica **`ID_CONTROLE_APP`** ao final da planilha (coluna Q) para todas as linhas preenchidas, sem tocar nas colunas A a P nem na `Última atualização`.
+   - `ADMIN_EMAILS` = `<e-mails dos administradores fixos, separados por vírgula>` (são sempre administradores, mesmo que a aba **Usuários** seja apagada)
+   - `GOOGLE_CLIENT_ID` = `<ID do cliente OAuth do login>` (o servidor só aceita o login do Google emitido para esse cliente)
+   - `SESSION_SECRET` = `<texto aleatório de 32 caracteres ou mais>` (assina as sessões de 30 dias; trocá-lo desconecta todo mundo; nunca vai para o Git)
+   - `PAGES_URL` = `<endereço da versão instalável>` (opcional; aparece no aviso de quem abrir o endereço do Apps Script no navegador)
+3. Depois da publicação, entre na agenda como administrador e use o botão **Inicializar IDs estáveis** para criar a coluna técnica **`ID_CONTROLE_APP`** ao final da planilha (coluna Q) para todas as linhas preenchidas, sem tocar nas colunas A a P nem na `Última atualização`.
 
-### Passo D — Gerar o link compartilhado (Web App)
+### Passo D — Publicar o servidor (App da Web)
 
 1. No editor do Apps Script, clique em **Implantar → Nova implantação**.
 2. Em **Selecionar tipo**, escolha **App da Web**.
-3. Configure exatamente:
-   - **Executar como:** `Usuário que acessa o app da Web` (`USER_ACCESSING`)
-   - **Quem pode acessar:** `Qualquer pessoa com uma Conta do Google` *(ou `Qualquer pessoa em <seu domínio>` se o escritório usar Google Workspace)*.
+3. Configure exatamente (é o que `src/appsscript.json` declara):
+   - **Executar como:** `Eu` (`USER_DEPLOYING`), a conta do escritório, que autoriza os escopos uma única vez;
+   - **Quem pode acessar:** `Qualquer pessoa` (`ANYONE_ANONYMOUS`).
 4. Clique em **Implantar** e copie a **URL do App da Web (`.../exec`)**.
-5. Compartilhe esse link com a equipe. Na primeira abertura, cada integrante autorizará o acesso com a própria conta Google, e o app aplicará automaticamente sua permissão real (Editor ou Leitor) na planilha.
+5. Esse endereço é o servidor da versão instalável, e não uma interface: toda chamada entra por `doPost`, com a sessão assinada, e só os métodos de uma lista fixa são aceitos. Sem sessão válida, a resposta é sempre o mesmo erro genérico. Aberto no navegador, o endereço mostra apenas o aviso "A Agenda de Prazos mudou de endereço." e, se `PAGES_URL` estiver definida, o link da versão instalável.
+
+### Papéis e pedido de acesso
+
+| Papel | Lê | Grava prazos e listas | Gerencia usuários |
+|---|---|---|---|
+| Leitor | sim | não | não |
+| Editor | sim | sim | não |
+| Administrador | sim | sim | sim |
+
+- A aba **Usuários** (E-mail, Nome, Papel, Situação, Pedido em, Decidido por, Decidido em) é criada pelo app no primeiro pedido de acesso. Quem está em `ADMIN_EMAILS` é sempre administrador.
+- Quem entra com o Google e não está na lista vira um pedido de acesso e vê "Pedido enviado. Aguarde a liberação por um administrador." Há no máximo 50 pedidos pendentes e um por e-mail.
+- O administrador aprova como Leitor ou Editor, recusa, troca o papel, bloqueia ou reativa. Recusar deixa a linha como Bloqueado (o e-mail não pede de novo), e quem está bloqueado vê "Acesso não liberado. Fale com a controladoria." O administrador não altera o próprio acesso nem o dos administradores fixos. O app não apaga usuário: apagar a linha é feito pelo dono, direto na planilha.
+- O papel e o bloqueio valem na chamada seguinte: a aba é relida a cada chamada. O histórico grava o e-mail da sessão.
 
 ---
 
@@ -152,6 +170,7 @@ Opção 2 (vincular a um projeto já criado):
 - A partir desta versão, cada criação e edição feita pelo app grava data, e-mail da sessão, ação e campos modificados na aba **Histórico da Agenda**, criada automaticamente na primeira gravação. O histórico também aparece no detalhe do processo. Os dados e o evento são gravados juntos usando uma atualização em lote do Google Sheets.
 - **Identificador estável (`ID_CONTROLE_APP`):** suporta múltiplos prazos do mesmo processo e reordenações da planilha sem gravar na linha errada.
 - **Controle de concorrência:** utiliza `LockService` e verificação de versão do registro antes de gravar; se outro colega alterou a linha, o salvamento é interrompido com alerta de conflito e botão para recarregar os dados atuais.
+- **Barreira de papel no servidor:** como o script grava com a conta do escritório, quem impede o leitor de gravar e quem está fora da lista de ler é o próprio servidor (`src/Code.gs`): cada método tem o papel mínimo exigido, conferido antes de qualquer leitura da agenda. Os testes cobrem cada método contra cada papel e situação.
 - **Segurança de credenciais:** `.clasp.json`, `.clasprc.json`, `.env*` e arquivos `.xlsx` estão bloqueados no `.gitignore`.
 - **Dias úteis até a data fatal:** abaixo da data fatal, a tabela mostra quantos dias úteis faltam a partir da data consultada (só para prazos ainda não protocolados) e avisa quando a data fatal cai em sábado, domingo ou feriado nacional. Entram os feriados nacionais fixos, o Carnaval (segunda e terça), a Sexta-feira Santa e o Corpus Christi, calculados pela data da Páscoa. **Feriados estaduais e municipais e o recesso forense não entram**: a contagem é uma referência e não substitui a conferência do prazo.
 - **Conferência do número CNJ:** quando o número do processo tem 20 dígitos, o app confere o dígito verificador (Resolução CNJ 65/2008). Se não conferir, a tabela mostra "Confira o nº CNJ". No formulário, um número válido mostra o tribunal identificado pelos segmentos J.TR, com botões para formatar o número e preencher o tribunal. Esses avisos nunca impedem o salvamento, e números em formato atípico não são conferidos.

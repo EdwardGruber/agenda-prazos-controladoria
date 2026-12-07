@@ -4,11 +4,11 @@
 
 ## Domínio
 
-Agenda web de prazos da controladoria jurídica do escritório (direito bancário): Google Apps Script ligado a uma planilha do Google Planilhas, com a interface instalável publicada no GitHub Pages e a execução hospedada no Google, com a permissão de cada integrante (editor ou leitor) na planilha. Os dados reais ficam só no Google Drive do escritório; o repositório guarda o código e dados fictícios.
+Agenda web de prazos da controladoria jurídica do escritório (direito bancário): Google Apps Script ligado a uma planilha do Google Planilhas, com a interface instalável publicada no GitHub Pages e a execução hospedada no Google. O script roda com a conta do escritório (dona do script) e a planilha não é compartilhada com cada integrante: a pessoa entra com o Google, o servidor devolve uma sessão assinada e o papel dela (leitor, editor ou administrador) vem da aba "Usuários" da planilha, conferido a cada chamada. Os dados reais ficam só no Google Drive do escritório; o repositório guarda o código e dados fictícios.
 
 ## Arquitetura
 
-1. **`src/`** — o código que vai para o Apps Script (o `.claspignore` só deixa ir esta pasta; `rootDir` do clasp): `Config.gs`, `Domain.gs`, `SheetRepository.gs`, `Management.gs`, `Code.gs`, as páginas `Index.html`, `Styles.html` e `AppScript.html` e o manifesto `appsscript.json`. O papel de cada arquivo está na "Estrutura do projeto" do `README.md`.
+1. **`src/`** — o código que vai para o Apps Script (o `.claspignore` só deixa ir esta pasta; `rootDir` do clasp): `Config.gs`, `Domain.gs`, `SheetRepository.gs`, `Management.gs`, `Access.gs`, `Users.gs`, `Code.gs`, as páginas `Index.html`, `Styles.html` e `AppScript.html` e o manifesto `appsscript.json`. O papel de cada arquivo está na "Estrutura do projeto" do `README.md`.
 2. **`pages/`** — a versão instalável (GitHub Pages): `build.js` monta `dist/` a partir de `src/Index.html` e dos arquivos desta pasta; o fluxo `.github/workflows/pages.yml` roda `npm test`, o build e publica só `dist/` a cada push em `main`.
 3. **`local-demo/`** e **`sample-data/`** — o modo de demonstração local (`npm start`) e a massa fictícia usada no demo e nos testes. `local-demo/gas-runtime.js` simula o runtime do Apps Script: o demo e os testes dependem de ele se comportar como o Apps Script nos pontos que o app usa.
 4. **`tests/`** — os testes do app, rodados por `npm test` (`node tests/run-tests.js` e `node --test tests/pages.test.js`); não gravam arquivo.

@@ -711,6 +711,77 @@ test('U6. Cabeçalho estragado não tira o administrador fixo; os demais ficam s
   assert.throws(() => env.api.resolveAccessForEmail_(ss, 'ed@x.com'), (e) => e.appCode === 'CONFIG_ERROR');
 });
 
+/* =========================================================================
+ * Entrada única doPost e barreira de papel
+ * ========================================================================= */
+function loginAs(env, email) {
+  const now = Date.now();
+  env.setTokenInfo({ aud: 'cliente-teste', iss: 'accounts.google.com', email, email_verified: 'true', name: '',
+    iat: String(Math.floor(now / 1000) - 5), exp: String(Math.floor(now / 1000) + 3000) });
+  return env.request('apiLogin', { idToken: 't' });
+}
+
+test('D1. Sem sessão válida, toda chamada recebe o mesmo erro e nada é lido ou gravado', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const generico = { ok: false, code: 'AUTH_REQUIRED', message: 'Entre novamente para continuar.' };
+  for (const m of ['apiGetAgendaData', 'apiSaveRecord', 'apiCreateRecord', 'apiChangeOption', 'apiEnsureStableIds',
+    'apiListUsers', 'apiSetUser', 'garantirIdsNaPlanilha', 'resolveAccessForEmail_', 'constructor', '']) {
+    assert.deepStrictEqual(env.request(m, {}, undefined), generico);
+    assert.deepStrictEqual(env.request(m, {}, 'lixo.lixo'), generico);
+  }
+  assert.deepStrictEqual(env.api.handleRequest_('não é json'), generico);
+  assert.deepStrictEqual(env.api.handleRequest_(''), generico);
+  assert.strictEqual(env.sheet._writeLog.length, 0);
+});
+
+test('D2. Matriz de papéis: leitor não grava, editor não gerencia, administrador faz tudo', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  env.putUserRow(['leitor@gmail.com', '', 'Leitor', 'Ativo', '', '', '']);
+  env.putUserRow(['editor@gmail.com', '', 'Editor', 'Ativo', '', '', '']);
+  const s = (e) => loginAs(env, e).session;
+  const leitor = s('leitor@gmail.com'), editor = s('editor@gmail.com'), adm = s('admin@escritorio-exemplo.local');
+  const snap = env.request('apiGetAgendaData', undefined, leitor);
+  assert.strictEqual(snap.ok, true);
+  assert.deepStrictEqual([snap.userAccess.canEdit, snap.userAccess.isAdmin, snap.meta.pendingAccessRequests], [false, false, undefined]);
+  const rec = snap.records[0];
+  const mudanca = { recordId: rec.id, expectedVersion: rec.version, changes: { proximosPassos: 'x' } };
+  for (const m of ['apiSaveRecord', 'apiCreateRecord', 'apiChangeOption', 'apiEnsureStableIds', 'apiListUsers', 'apiSetUser']) {
+    assert.strictEqual(env.request(m, mudanca, leitor).code, 'FORBIDDEN');
+  }
+  assert.strictEqual(env.sheet._writeLog.length, 0);
+  assert.strictEqual(env.request('apiSaveRecord', mudanca, editor).ok, true);
+  assert.strictEqual(env.request('apiListUsers', undefined, editor).code, 'FORBIDDEN');
+  assert.strictEqual(env.request('apiSetUser', { email: 'editor@gmail.com', action: 'setRole', role: 'ADMIN' }, editor).code, 'FORBIDDEN');
+  assert.strictEqual(env.request('apiListUsers', undefined, adm).ok, true);
+  assert.strictEqual(env.request('apiGetAgendaData', undefined, adm).meta.pendingAccessRequests, 0);
+});
+
+test('D3. Pedido, pendência, aprovação e bloqueio valem na chamada seguinte; histórico leva o e-mail da sessão', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  assert.strictEqual(loginAs(env, 'nova@gmail.com').code, 'ACCESS_PENDING');
+  assert.strictEqual(loginAs(env, 'nova@gmail.com').session, undefined);
+  const adm = loginAs(env, 'admin@escritorio-exemplo.local').session;
+  assert.strictEqual(env.request('apiGetAgendaData', undefined, adm).meta.pendingAccessRequests, 1);
+  env.request('apiSetUser', { email: 'nova@gmail.com', action: 'approve', role: 'EDITOR' }, adm);
+  const nova = loginAs(env, 'nova@gmail.com').session;
+  const snap = env.request('apiGetAgendaData', undefined, nova);
+  const rec = snap.records[0];
+  const salvo = env.request('apiSaveRecord', { recordId: rec.id, expectedVersion: rec.version, changes: { proximosPassos: 'y' } }, nova);
+  assert.strictEqual(salvo.record.history.slice(-1)[0].email, 'nova@gmail.com');
+  env.request('apiSetUser', { email: 'nova@gmail.com', action: 'block' }, adm);
+  assert.strictEqual(env.request('apiGetAgendaData', undefined, nova).code, 'ACCESS_BLOCKED');
+  assert.strictEqual(loginAs(env, 'nova@gmail.com').code, 'ACCESS_BLOCKED');
+});
+
+test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
+  const m = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../src/appsscript.json'), 'utf8'));
+  assert.deepStrictEqual(m.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
+  assert.deepStrictEqual(m.oauthScopes.slice().sort(), ['https://www.googleapis.com/auth/script.external_request', 'https://www.googleapis.com/auth/spreadsheets']);
+  const fontes = ['Code.gs', 'SheetRepository.gs', 'Management.gs', 'Access.gs', 'Users.gs']
+    .map((f) => require('fs').readFileSync(require('path').join(__dirname, '../src', f), 'utf8')).join('\n');
+  assert.ok(!/\bSession\.|\bDriveApp\b/.test(fontes));
+});
+
 (async function main() {
   let passed = 0;
   let failed = 0;

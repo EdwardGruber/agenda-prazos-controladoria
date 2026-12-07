@@ -17,7 +17,8 @@ const SRC_DIR = path.resolve(__dirname, '..', 'src');
  * Simulador fiel em memória do runtime Google Apps Script (V8) para:
  * - Executar os arquivos reais src/Config.gs, src/Domain.gs, src/SheetRepository.gs e src/Code.gs
  * - Simular planilha com células contendo valor, displayValue, fórmula, formatação e DataValidation
- * - Simular permissões por usuário (EDITOR vs VIEWER, incluindo proteção de aba)
+ * - Simular a execução como o dono do script (executeAs: USER_DEPLOYING), com o papel de cada
+ *   pessoa vindo da aba "Usuários" e a entrada única doPost (env.request)
  * - Simular reordenação de linhas e edições concorrentes de colegas
  */
 
@@ -200,9 +201,9 @@ class MockSheet {
     return row[col1 - 1];
   }
 
+  // O script roda como o dono: quem grava na planilha é sempre a conta dele.
   _assertWritable() {
-    const active = this.spreadsheet.runtime.currentUser;
-    const perm = this.spreadsheet.permissions[active.email] || 'NONE';
+    const perm = this.spreadsheet.permissions[this.spreadsheet.runtime.scriptOwner] || 'NONE';
     if (perm !== 'OWNER' && perm !== 'EDIT') {
       throw new Error('Exception: You do not have permission to edit this spreadsheet.');
     }
@@ -234,10 +235,12 @@ function createGasRuntime(options = {}) {
   const includeIds = options.includeIds !== false;
 
   const runtime = {
+    // Pessoa simulada nas chamadas diretas a env.api (testes antigos e demo); ver setActiveUser.
     currentUser: {
       email: options.userEmail || 'controladoria@escritorio-exemplo.local',
       role: options.userRole || 'EDITOR'
     },
+    scriptOwner: 'dono@escritorio-exemplo.local',
     properties: {
       SPREADSHEET_ID: spreadsheetId,
       SHEET_NAME: sheetName,
@@ -256,10 +259,9 @@ function createGasRuntime(options = {}) {
     id: spreadsheetId,
     name: spreadsheetName,
     runtime,
+    // Compartilhamento no Drive: só o dono do script, que é quem executa.
     permissions: {
-      'controladoria@escritorio-exemplo.local': 'EDIT',
-      'colega@escritorio-exemplo.local': 'EDIT',
-      'consulta@escritorio-exemplo.local': 'VIEW'
+      'dono@escritorio-exemplo.local': 'OWNER'
     },
     sheets: [],
     getId() { return this.id; },
@@ -278,14 +280,6 @@ function createGasRuntime(options = {}) {
       this.sheets.push(novo);
       return novo;
     },
-    getOwner() {
-      return { getEmail: () => 'controladoria@escritorio-exemplo.local' };
-    },
-    getEditors() {
-      return Object.entries(this.permissions)
-        .filter(([, perm]) => perm === 'EDIT' || perm === 'OWNER')
-        .map(([email]) => ({ getEmail: () => email }));
-    }
   };
 
   const sheet = new MockSheet(spreadsheet, sheetName);
@@ -318,16 +312,6 @@ function createGasRuntime(options = {}) {
 
   loadInitialData(options.referenceDateIso);
 
-  const DriveAppPermission = {
-    OWNER: 'OWNER',
-    EDIT: 'EDIT',
-    VIEW: 'VIEW',
-    COMMENT: 'COMMENT',
-    NONE: 'NONE',
-    ORGANIZER: 'ORGANIZER',
-    FILE_ORGANIZER: 'FILE_ORGANIZER'
-  };
-
   const sandbox = {
     console,
     Date,
@@ -356,7 +340,7 @@ function createGasRuntime(options = {}) {
       openById(id) {
         const ss = runtime.spreadsheets[id];
         if (!ss) throw new Error('Spreadsheet not found: ' + id);
-        const perm = ss.permissions[runtime.currentUser.email] || 'NONE';
+        const perm = ss.permissions[runtime.scriptOwner] || 'NONE';
         if (perm === 'NONE') {
           throw new Error('You do not have permission to access the requested document.');
         }
@@ -398,19 +382,6 @@ function createGasRuntime(options = {}) {
         }
       }
     } },
-    DriveApp: {
-      Permission: DriveAppPermission,
-      getFileById(id) {
-        const ss = runtime.spreadsheets[id];
-        if (!ss) throw new Error('File not found: ' + id);
-        return {
-          getAccess(user) {
-            const email = typeof user === 'string' ? user : (user && user.getEmail ? user.getEmail() : '');
-            return ss.permissions[email] || DriveAppPermission.NONE;
-          }
-        };
-      }
-    },
     PropertiesService: {
       getScriptProperties() {
         return {
@@ -424,14 +395,6 @@ function createGasRuntime(options = {}) {
             Object.assign(runtime.properties, map);
           }
         };
-      }
-    },
-    Session: {
-      getActiveUser() {
-        return { getEmail: () => runtime.currentUser.email };
-      },
-      getEffectiveUser() {
-        return { getEmail: () => runtime.currentUser.email };
       }
     },
     LockService: {
@@ -487,9 +450,20 @@ function createGasRuntime(options = {}) {
         };
       }
     },
+    ContentService: {
+      MimeType: { JSON: 'JSON', TEXT: 'TEXT' },
+      createTextOutput(text) {
+        let mimeType = 'TEXT';
+        return {
+          setMimeType(type) { mimeType = type; return this; },
+          getMimeType: () => mimeType,
+          getContent: () => String(text)
+        };
+      }
+    },
     HtmlService: {
-      createTemplateFromFile() {
-        return { evaluate() { return { setTitle() { return this; }, addMetaTag() { return this; } }; } };
+      createHtmlOutput(html) {
+        return { getContent: () => String(html), setTitle() { return this; }, addMetaTag() { return this; } };
       },
       createHtmlOutputFromFile(filename) {
         const htmlPath = path.join(SRC_DIR, filename.endsWith('.html') ? filename : `${filename}.html`);
@@ -506,11 +480,36 @@ function createGasRuntime(options = {}) {
     vm.runInContext(code, sandbox, { filename: file });
   }
 
+  const ROLE_LABELS = { ADMIN: 'Administrador', EDIT: 'Editor', VIEW: 'Leitor' };
+
+  /**
+   * Define quem faz as chamadas diretas a env.api (testes antigos e demo): grava ou atualiza a
+   * linha da pessoa na aba "Usuários" (ativa, com o papel pedido) e põe o acesso dela como o da
+   * chamada em curso, como handleRequest_ faria depois de conferir a sessão.
+   * Escreve direto nas células: não conta como gravação no _writeLog da aba.
+   */
   function setActiveUser(email, perm) {
-    runtime.currentUser.email = email;
+    const key = String(email).trim().toLowerCase();
     if (perm) {
-      spreadsheet.permissions[email] = perm;
+      if (!ROLE_LABELS[perm]) throw new Error('Papel simulado desconhecido: ' + perm);
+      const aba = spreadsheet.getSheetByName('Usuários');
+      const linhas = aba ? aba.rows.slice(1).filter((r) => String(r[0].value).trim().toLowerCase() === key) : [];
+      if (linhas.length) {
+        linhas.forEach((r) => { r[2].value = ROLE_LABELS[perm]; r[3].value = 'Ativo'; });
+      } else {
+        putUserRow([key, '', ROLE_LABELS[perm], 'Ativo', '', '', '']);
+      }
     }
+    const access = sandbox.resolveAccessForEmail_(spreadsheet, key);
+    runtime.currentUser.email = key;
+    runtime.currentUser.role = access.role;
+    sandbox.CURRENT_ACCESS_ = access.role ? sandbox.publicAccess_(access) : null;
+  }
+
+  // Chamada como a interface faz: corpo JSON por doPost, resposta JSON.
+  function request(method, payload, session) {
+    const output = sandbox.doPost({ postData: { contents: JSON.stringify({ method, payload, session }) } });
+    return JSON.parse(output.getContent());
   }
 
   function reorderDataRowsReverse() {
@@ -562,18 +561,30 @@ function createGasRuntime(options = {}) {
     aba.rows.push(cells.map((c) => makeCell(c)));
   }
 
+  const PERM_BY_ROLE = { ADMIN: 'ADMIN', EDITOR: 'EDIT', VIEWER: 'VIEW' };
+
+  // Começa com uma pessoa ativa (por padrão, editora), como antes do login próprio.
+  setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
+
+  // Recarregar os dados apaga as outras abas; a pessoa atual volta a ter a linha dela.
+  function resetData(referenceDateIso) {
+    loadInitialData(referenceDateIso);
+    setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
+  }
+
   return {
     api: sandbox,
     usersRows,
     events: runtime.events,
     putUserRow,
+    request,
     sheet,
     spreadsheet,
     runtime,
     setActiveUser,
     setTokenInfo(info) { runtime.tokenInfo = info; },
     setProperty(name, value) { runtime.properties[name] = value; },
-    loadInitialData,
+    loadInitialData: resetData,
     reorderDataRowsReverse,
     simulateDirectSheetEditByColleague
   };

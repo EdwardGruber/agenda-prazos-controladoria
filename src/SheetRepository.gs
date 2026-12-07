@@ -1,7 +1,7 @@
 /**
  * SheetRepository.gs
  * Camada de acesso ao Google Planilhas com:
- * - Respeito rigoroso às permissões do usuário (executeAs: USER_ACCESSING)
+ * - Papel de quem chama vindo da sessão e da aba "Usuários" (resolveUserAccess)
  * - Leitura 100% soment-leitura (nunca altera "Última atualização" nem cria colunas ao abrir)
  * - Identificador estável por linha (coluna técnica ID_CONTROLE_APP após a coluna P)
  * - Busca da linha pelo ID estável dentro de LockService (seguro mesmo após reordenação)
@@ -66,105 +66,21 @@ function createAppError(code, message, extra) {
 }
 
 /**
- * Determina se o usuário atual tem permissão de edição ou somente leitura na planilha e na aba.
- * Aplicado tanto na carga inicial (para UX) quanto obrigatoriamente no servidor antes de gravar.
+ * Acesso da chamada em curso, já conferido por handleRequest_ (Code.gs) a partir da sessão
+ * e da aba "Usuários". Sem ele (chamada fora de doPost, sem sessão), recusa: nada é lido nem gravado.
+ * Os parâmetros ficam pela compatibilidade com quem chama.
  */
 function resolveUserAccess(spreadsheet, sheet) {
-  var email = '';
-  try {
-    if (typeof Session !== 'undefined' && Session) {
-      email = String(
-        (Session.getActiveUser && Session.getActiveUser().getEmail()) ||
-        (Session.getEffectiveUser && Session.getEffectiveUser().getEmail()) ||
-        ''
-      ).trim();
-    }
-  } catch (e) {
-    email = '';
+  var access = CURRENT_ACCESS_;
+  if (!access || !access.role || typeof access.email !== 'string' || access.email.indexOf('@') < 1) {
+    throw createAppError('AUTH_REQUIRED', 'Entre novamente para continuar.');
   }
-
-  var canEditFile = false;
-  var accessResolved = false;
-
-  // 1) Verificação principal via DriveApp (considera compartilhamento direto, grupos e Drives compartilhados)
-  try {
-    if (typeof DriveApp !== 'undefined' && DriveApp && typeof DriveApp.getFileById === 'function' && email) {
-      var file = DriveApp.getFileById(spreadsheet.getId());
-      var perm = file.getAccess(email);
-      if (
-        perm === DriveApp.Permission.OWNER ||
-        perm === DriveApp.Permission.EDIT ||
-        perm === DriveApp.Permission.ORGANIZER ||
-        perm === DriveApp.Permission.FILE_ORGANIZER
-      ) {
-        canEditFile = true;
-        accessResolved = true;
-      } else if (
-        perm === DriveApp.Permission.VIEW ||
-        perm === DriveApp.Permission.COMMENT ||
-        perm === DriveApp.Permission.NONE
-      ) {
-        canEditFile = false;
-        accessResolved = true;
-      }
-    }
-  } catch (driveErr) {
-    accessResolved = false;
-  }
-
-  // 2) Fallback via metadados da própria planilha
-  if (!accessResolved && email) {
-    try {
-      var emailLower = email.toLowerCase();
-      var owner = spreadsheet.getOwner && spreadsheet.getOwner();
-      if (owner && String(owner.getEmail() || '').toLowerCase() === emailLower) {
-        canEditFile = true;
-        accessResolved = true;
-      } else if (spreadsheet.getEditors) {
-        var editors = spreadsheet.getEditors() || [];
-        for (var i = 0; i < editors.length; i++) {
-          if (String(editors[i].getEmail() || '').toLowerCase() === emailLower) {
-            canEditFile = true;
-            break;
-          }
-        }
-        accessResolved = true;
-      }
-    } catch (metaErr) {
-      canEditFile = false;
-    }
-  }
-
-  // O Drive pode não listar o editor individual quando o acesso vem de um grupo.
-  if (!canEditFile && email) {
-    try {
-      canEditFile = sheet.getRange(FIRST_DATA_ROW_INDEX, AGENDA_COLUMNS.ULTIMA_ATUALIZACAO).canEdit();
-    } catch (rangeErr) { canEditFile = false; }
-  }
-
-  // 3) Verifica se há proteção de aba que impeça edição pelo usuário atual
-  var blockedByProtection = false;
-  if (canEditFile && sheet && typeof sheet.getProtections === 'function') {
-    try {
-      var protections = sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET) || [];
-      for (var p = 0; p < protections.length; p++) {
-        if (typeof protections[p].canEdit === 'function' && !protections[p].canEdit()) {
-          blockedByProtection = true;
-          break;
-        }
-      }
-    } catch (protErr) {
-      // Se não foi possível ler proteções, mantém o resultado anterior
-    }
-  }
-
-  var canEdit = Boolean(canEditFile && !blockedByProtection);
-
   return {
-    email: email || 'usuário autenticado',
-    canEdit: canEdit,
-    role: canEdit ? 'EDITOR' : 'VIEWER',
-    permissionLabel: canEdit ? 'Edição' : 'Somente leitura'
+    email: access.email,
+    canEdit: Boolean(access.canEdit),
+    isAdmin: Boolean(access.isAdmin),
+    role: access.role,
+    permissionLabel: access.permissionLabel
   };
 }
 
@@ -329,6 +245,28 @@ function fetchAgendaSnapshot() {
   var history = readHistory_(spreadsheet);
   records.forEach(function (record) { record.history = history[record.id] || []; });
 
+  var meta = {
+    spreadsheetName: spreadsheet.getName(),
+    sheetName: sheet.getName(),
+    timezone: config.timezone,
+    todayIso: getTodayIso(config.timezone),
+    totalRecords: records.length,
+    missingIdCount: missingIdCount,
+    hasIdColumn: idColIndex > 0,
+    idColumnHeader: config.idColumnHeader,
+    isDemo: false,
+    loadedAt: formatTimestampBr(new Date(), config.timezone)
+  };
+  if (userAccess.isAdmin) {
+    // Aba "Usuários" com o cabeçalho alterado não impede o administrador de ver a agenda.
+    try {
+      meta.pendingAccessRequests = countPendingRequests_(spreadsheet);
+    } catch (usersErr) {
+      if (!usersErr || usersErr.appCode !== 'CONFIG_ERROR') throw usersErr;
+      meta.pendingAccessRequests = null;
+    }
+  }
+
   return {
     ok: true,
     records: records,
@@ -336,18 +274,7 @@ function fetchAgendaSnapshot() {
     managedOptions: Object.assign({}, optionsCatalog, managedOptions),
     editingVersion: 2,
     userAccess: userAccess,
-    meta: {
-      spreadsheetName: spreadsheet.getName(),
-      sheetName: sheet.getName(),
-      timezone: config.timezone,
-      todayIso: getTodayIso(config.timezone),
-      totalRecords: records.length,
-      missingIdCount: missingIdCount,
-      hasIdColumn: idColIndex > 0,
-      idColumnHeader: config.idColumnHeader,
-      isDemo: false,
-      loadedAt: formatTimestampBr(new Date(), config.timezone)
-    }
+    meta: meta
   };
 }
 
