@@ -200,6 +200,11 @@ class MockSheet {
   }
 }
 
+// Texto ou array de bytes (com ou sem sinal) para bytes.
+function toBytes(value) {
+  return typeof value === 'string' ? Buffer.from(value, 'utf8') : Uint8Array.from(value, (b) => b & 255);
+}
+
 function createGasRuntime(options = {}) {
   const spreadsheetId = options.spreadsheetId || 'DEMO_SPREADSHEET_CONTROLADORIA';
   const spreadsheetName = options.spreadsheetName || 'Agenda Controladoria Bancária (Demonstração)';
@@ -215,8 +220,12 @@ function createGasRuntime(options = {}) {
       SPREADSHEET_ID: spreadsheetId,
       SHEET_NAME: sheetName,
       TIMEZONE: 'America/Sao_Paulo',
-      ID_COLUMN_HEADER: 'ID_CONTROLE_APP'
+      ID_COLUMN_HEADER: 'ID_CONTROLE_APP',
+      SESSION_SECRET: 'segredo-de-teste-com-mais-de-trinta-e-dois-caracteres',
+      GOOGLE_CLIENT_ID: 'cliente-teste',
+      ADMIN_EMAILS: 'admin@escritorio-exemplo.local'
     },
+    tokenInfo: null,
     spreadsheets: {}
   };
 
@@ -377,6 +386,9 @@ function createGasRuntime(options = {}) {
           getProperty(key) {
             return Object.prototype.hasOwnProperty.call(runtime.properties, key) ? runtime.properties[key] : null;
           },
+          setProperty(key, value) {
+            runtime.properties[key] = value;
+          },
           setProperties(map) {
             Object.assign(runtime.properties, map);
           }
@@ -413,6 +425,35 @@ function createGasRuntime(options = {}) {
       },
       getUuid() {
         return crypto.randomUUID();
+      },
+      // Como no Apps Script, a assinatura volta como array de bytes com sinal.
+      computeHmacSha256Signature(value, key) {
+        const digest = crypto.createHmac('sha256', Buffer.from(toBytes(key))).update(Buffer.from(toBytes(value))).digest();
+        return Array.from(digest, (b) => (b > 127 ? b - 256 : b));
+      },
+      base64EncodeWebSafe(value) {
+        return Buffer.from(toBytes(value)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+      },
+      base64DecodeWebSafe(text) {
+        return Array.from(Buffer.from(String(text).replace(/-/g, '+').replace(/_/g, '/'), 'base64'), (b) => (b > 127 ? b - 256 : b));
+      },
+      newBlob(value) {
+        const bytes = Buffer.from(toBytes(value));
+        return {
+          getBytes: () => Array.from(bytes, (b) => (b > 127 ? b - 256 : b)),
+          getDataAsString: () => bytes.toString('utf8')
+        };
+      }
+    },
+    UrlFetchApp: {
+      // Só o tokeninfo do Google existe; sem resposta definida, responde HTTP 400.
+      fetch(url) {
+        if (url !== 'https://oauth2.googleapis.com/tokeninfo') throw new Error('URL não prevista no demo: ' + url);
+        const info = runtime.tokenInfo;
+        return {
+          getResponseCode: () => (info ? 200 : 400),
+          getContentText: () => JSON.stringify(info || { error: 'invalid_token' })
+        };
       }
     },
     HtmlService: {
@@ -428,7 +469,7 @@ function createGasRuntime(options = {}) {
 
   vm.createContext(sandbox);
 
-  const gsFiles = ['Config.gs', 'Domain.gs', 'SheetRepository.gs', 'Management.gs', 'Code.gs'];
+  const gsFiles = ['Config.gs', 'Domain.gs', 'SheetRepository.gs', 'Management.gs', 'Access.gs', 'Code.gs'];
   for (const file of gsFiles) {
     const code = fs.readFileSync(path.join(SRC_DIR, file), 'utf8');
     vm.runInContext(code, sandbox, { filename: file });
@@ -475,6 +516,8 @@ function createGasRuntime(options = {}) {
     spreadsheet,
     runtime,
     setActiveUser,
+    setTokenInfo(info) { runtime.tokenInfo = info; },
+    setProperty(name, value) { runtime.properties[name] = value; },
     loadInitialData,
     reorderDataRowsReverse,
     simulateDirectSheetEditByColleague

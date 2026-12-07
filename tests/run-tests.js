@@ -595,6 +595,40 @@ test('Número CNJ: confere o dígito verificador, formata e sugere o tribunal', 
   assert.strictEqual(front.describeCnj('').status, 'none');
 });
 
+test('A1. Sessão vale 30 dias, recusa adulteração, vencimento e segredo ausente', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const t0 = Date.UTC(2026, 10, 26);
+  const s = env.api.signSession_('ana@escritorio-exemplo.local', t0);
+  assert.deepStrictEqual({ ...env.api.readSession_(s, t0 + 29 * 86400000) }, { email: 'ana@escritorio-exemplo.local' });
+  assert.strictEqual(env.api.readSession_(s, t0 + 30 * 86400000 + 1), null);
+  const [dados, assinatura] = s.split('.');
+  const outro = Buffer.from(JSON.stringify({ email: 'x@y.z', exp: t0 + 9e9 })).toString('base64url');
+  assert.strictEqual(env.api.readSession_(outro + '.' + assinatura, t0), null);
+  assert.strictEqual(env.api.readSession_(dados, t0), null);
+  assert.strictEqual(env.api.readSession_('', t0), null);
+  env.setProperty('SESSION_SECRET', 'curto');
+  assert.throws(() => env.api.signSession_('a@b.c', t0), (e) => e.appCode === 'CONFIG_ERROR');
+  assert.strictEqual(env.api.readSession_(s, t0), null);
+});
+
+test('A2. Token do Google: exige aud, emissor, e-mail verificado e no máximo 10 minutos', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const now = Date.UTC(2026, 10, 26, 12);
+  const ok = { aud: 'cliente-teste', iss: 'https://accounts.google.com', email: 'Ana@Gmail.com', email_verified: 'true',
+    name: 'Ana', iat: String(now / 1000 - 60), exp: String(now / 1000 + 3000) };
+  env.setTokenInfo(ok);
+  assert.deepStrictEqual({ ...env.api.verifyGoogleIdToken_('t', now) }, { email: 'ana@gmail.com', name: 'Ana' });
+  for (const ruim of [{ aud: 'outro' }, { iss: 'https://evil.example' }, { email_verified: 'false' },
+    { iat: String(now / 1000 - 601) }, { exp: String(now / 1000 - 1) }, { email: '' }]) {
+    env.setTokenInfo(Object.assign({}, ok, ruim));
+    assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'AUTH_REQUIRED');
+  }
+  env.setTokenInfo(null); // tokeninfo responde erro HTTP
+  assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'AUTH_REQUIRED');
+  env.setTokenInfo(ok); env.setProperty('GOOGLE_CLIENT_ID', '');
+  assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'CONFIG_ERROR');
+});
+
 (async function main() {
   let passed = 0;
   let failed = 0;
