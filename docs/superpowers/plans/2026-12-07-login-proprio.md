@@ -32,7 +32,7 @@
 
 ---
 
-### Tarefa 0: Prova das quatro suposições (trava todas as outras)
+### Task 0: Prova das quatro suposições (trava todas as outras)
 
 **Files:**
 - Create: `docs/superpowers/spikes/2026-12-07-login/prova.gs`, `index.html`, `manifest.webmanifest`, `LEIAME.md`
@@ -46,7 +46,7 @@ Descartável: sem testes, sem dado real, sem credencial gravada (o ID do cliente
 
 ---
 
-### Tarefa 1: Sessão assinada e conferência do token do Google
+### Task 1: Sessão assinada e conferência do token do Google
 
 **Files:**
 - Create: `src/Access.gs`
@@ -105,7 +105,7 @@ test('A2. Token do Google: exige aud, emissor, e-mail verificado e no máximo 10
 
 ---
 
-### Tarefa 2: Aba "Usuários" e papéis
+### Task 2: Aba "Usuários" e papéis
 
 **Files:**
 - Create: `src/Users.gs`
@@ -191,7 +191,7 @@ test('U4. Administrador aprova, troca papel, recusa (bloqueia) e reativa; não m
 
 ---
 
-### Tarefa 3: Entrada única `doPost` e barreira de papel
+### Task 3: Entrada única `doPost` e barreira de papel
 
 **Files:**
 - Modify: `src/Code.gs`, `src/SheetRepository.gs:72-169` (`resolveUserAccess`), `src/SheetRepository.gs` (`fetchAgendaSnapshot`), `src/appsscript.json`, `local-demo/gas-runtime.js`, `README.md`, `CLAUDE.md`
@@ -289,7 +289,7 @@ test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
 
 ---
 
-### Tarefa 4: Demonstração local com os três perfis
+### Task 4: Demonstração local com os três perfis
 
 **Files:**
 - Modify: `local-demo/server.js:117` (lista de métodos), `local-demo/server.js:132-141` (`/api/demo/set-role`), `sample-data/mock-records.js` (pessoas fictícias da aba "Usuários", domínio `escritorio-exemplo.local`)
@@ -305,7 +305,7 @@ test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
 
 ---
 
-### Tarefa 5: Login e chamadas no GitHub Pages (pelo `arquiteto`)
+### Task 5: Login e chamadas no GitHub Pages (pelo `arquiteto`)
 
 **Files:**
 - Modify: `pages/access.js`, `pages/build.js`, `pages/login.html`, `tests/pages.test.js`, `README.md` (pelo `arquiteto`); `.github/workflows/pages.yml:30-31` (pelo agente principal: troca `APPS_SCRIPT_DEPLOYMENT_ID` por `APPS_SCRIPT_WEBAPP_URL`)
@@ -327,7 +327,7 @@ test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
 
 ---
 
-### Tarefa 6: Tela de usuários e aviso de pedidos (pelo `arquiteto`)
+### Task 6: Tela de usuários e aviso de pedidos (pelo `arquiteto`)
 
 **Files:**
 - Modify: `src/Index.html`, `src/Styles.html`, `src/AppScript.html`, `README.md`
@@ -341,7 +341,7 @@ test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
 
 ---
 
-### Tarefa 7: Conferência final
+### Task 7: Conferência final
 
 - [ ] **Passo 1:** `npm test` e `python -B -m unittest discover -s conserto/testes -v`: os dois passam.
 - [ ] **Passo 2:** `node pages/build.js` sem variáveis e conferir que `dist/index.html` não tem `<?` e que `dist/config.js` tem só `clientId` e `apiUrl` vazios. Apagar `dist/` não é necessário (está no `.gitignore`).
