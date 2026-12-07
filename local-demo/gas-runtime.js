@@ -6,6 +6,7 @@ const vm = require('vm');
 const crypto = require('crypto');
 
 const {
+  DEMO_USERS,
   SAMPLE_HEADERS,
   SAMPLE_DROPDOWN_VALIDATIONS,
   buildSampleSheetRows
@@ -571,11 +572,19 @@ function createGasRuntime(options = {}) {
   // Com seedActiveUser: false, começa como a produção no primeiro dia: sem a aba "Usuários"
   // e sem acesso da chamada.
   const seedActiveUser = options.seedActiveUser !== false;
+  // Com seedDemoUsers: true (só o servidor do demo), a aba "Usuários" abre com as pessoas fictícias
+  // de DEMO_USERS, entre elas um pedido de acesso pendente.
+  const seedDemoUsers = options.seedDemoUsers === true;
+  function seedDemoUsersRows() {
+    if (seedDemoUsers) DEMO_USERS.forEach((linha) => putUserRow(linha.slice()));
+  }
+  seedDemoUsersRows();
   if (seedActiveUser) setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
 
-  // Recarregar os dados apaga as outras abas; a pessoa atual volta a ter a linha dela.
+  // Recarregar os dados apaga as outras abas; as pessoas do demo e a atual voltam a ter a linha delas.
   function resetData(referenceDateIso) {
     loadInitialData(referenceDateIso);
+    seedDemoUsersRows();
     if (seedActiveUser) setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
   }
 

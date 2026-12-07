@@ -318,7 +318,14 @@ const SAMPLE_DROPDOWN_VALIDATIONS = {
   14: ['Sim', 'Não']
 };
 
+// Pessoas fictícias da aba "Usuários" do demo (E-mail, Nome, Papel, Situação, Pedido em,
+// Decidido por, Decidido em). O administrador fixo (ADMIN_EMAILS) não tem linha.
+const DEMO_USERS = [
+  ['maria.exemplo@escritorio-exemplo.local', 'Maria Exemplo', 'Leitor', 'Pendente', '05/12/2026 09:30', '', '']
+];
+
 module.exports = {
+  DEMO_USERS,
   SAMPLE_HEADERS,
   SAMPLE_DROPDOWN_VALIDATIONS,
   getTodayIsoSaoPaulo,

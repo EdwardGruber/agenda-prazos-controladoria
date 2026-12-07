@@ -10,8 +10,16 @@ const HOST = process.env.HOST || '127.0.0.1';
 
 const runtime = createGasRuntime({
   spreadsheetName: 'Agenda Controladoria Bancária (MODO DEMONSTRAÇÃO)',
-  sheetName: 'Prazos (Fictícios)'
+  sheetName: 'Prazos (Fictícios)',
+  seedDemoUsers: true
 });
+
+// Perfis do demo: cada um é uma pessoa fictícia (o administrador é o de ADMIN_EMAILS).
+const DEMO_PROFILES = {
+  ADMIN: { email: 'admin@escritorio-exemplo.local', perm: 'ADMIN' },
+  EDITOR: { email: 'controladoria@escritorio-exemplo.local', perm: 'EDIT' },
+  VIEWER: { email: 'consulta@escritorio-exemplo.local', perm: 'VIEW' }
+};
 
 function renderLocalHtml() {
   let html = fs.readFileSync(path.join(SRC_DIR, 'Index.html'), 'utf8');
@@ -114,7 +122,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/rpc') {
       const body = await readJsonBody(req);
       const method = body.method;
-      const allowed = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption'];
+      const allowed = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption', 'apiListUsers', 'apiSetUser'];
 
       if (!allowed.includes(method) || typeof runtime.api[method] !== 'function') {
         sendJson(res, 400, { ok: false, code: 'BAD_METHOD', message: 'Método inválido: ' + method });
@@ -131,11 +139,12 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && req.url === '/api/demo/set-role') {
       const body = await readJsonBody(req);
-      if (body.role === 'VIEWER') {
-        runtime.setActiveUser('consulta@escritorio-exemplo.local', 'VIEW');
-      } else {
-        runtime.setActiveUser('controladoria@escritorio-exemplo.local', 'EDIT');
+      const profile = Object.prototype.hasOwnProperty.call(DEMO_PROFILES, body.role) ? DEMO_PROFILES[body.role] : null;
+      if (!profile) {
+        sendJson(res, 400, { ok: false, code: 'BAD_ROLE', message: 'Perfil inválido.' });
+        return;
       }
+      runtime.setActiveUser(profile.email, profile.perm);
       sendJson(res, 200, { ok: true, role: body.role });
       return;
     }

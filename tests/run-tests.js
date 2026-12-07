@@ -429,6 +429,41 @@ test('10. Servidor demo local responde HTML com banner visível e endpoints RPC 
     assert.strictEqual(viewerSaveJson.ok, false);
     assert.strictEqual(viewerSaveJson.code, 'FORBIDDEN');
 
+    // Os três perfis: o administrador vê a lista de usuários (com o pedido pendente fictício)
+    const listarUsuarios = async () => JSON.parse((await httpReq('POST', '/api/rpc', { method: 'apiListUsers' })).body);
+    const adminRes = await httpReq('POST', '/api/demo/set-role', { role: 'ADMIN' });
+    assert.strictEqual(adminRes.status, 200);
+    const adminLista = await listarUsuarios();
+    assert.strictEqual(adminLista.ok, true);
+    const pendentes = adminLista.users.filter((u) => u.status === 'PENDENTE');
+    assert.ok(pendentes.length >= 1, 'o demo abre com ao menos um pedido pendente');
+    assert.ok(pendentes.every((u) => /@escritorio-exemplo\.local$/.test(u.email)));
+
+    // Editor e leitor não listam usuários
+    for (const role of ['EDITOR', 'VIEWER']) {
+      await httpReq('POST', '/api/demo/set-role', { role });
+      const negado = await listarUsuarios();
+      assert.strictEqual(negado.ok, false, role + ' não pode listar usuários');
+    }
+
+    // Perfil inválido: 400 BAD_ROLE e o perfil atual (leitor) não muda
+    const ruim = await httpReq('POST', '/api/demo/set-role', { role: 'DONO' });
+    assert.strictEqual(ruim.status, 400);
+    assert.strictEqual(JSON.parse(ruim.body).code, 'BAD_ROLE');
+    assert.strictEqual((await listarUsuarios()).ok, false);
+    const aindaLeitor = await httpReq('POST', '/api/rpc', {
+      method: 'apiSaveRecord',
+      payload: { recordId: loadJson.records[0].id, expectedVersion: loadJson.records[0].version, changes: { protocolado: 'Sim' } }
+    });
+    assert.strictEqual(JSON.parse(aindaLeitor.body).code, 'FORBIDDEN');
+
+    // Depois do reset o pedido pendente volta (mesmo se o administrador o tivesse decidido)
+    await httpReq('POST', '/api/demo/set-role', { role: 'ADMIN' });
+    await httpReq('POST', '/api/demo/reset', {});
+    const aposReset = await listarUsuarios();
+    assert.strictEqual(aposReset.ok, true);
+    assert.strictEqual(aposReset.users.filter((u) => u.email === 'maria.exemplo@escritorio-exemplo.local').length, 1);
+
     // Restaura perfil EDITOR e reseta demo
     await httpReq('POST', '/api/demo/set-role', { role: 'EDITOR' });
     await httpReq('POST', '/api/demo/reset', {});
