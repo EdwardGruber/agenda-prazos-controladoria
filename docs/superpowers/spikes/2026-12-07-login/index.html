@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title>Prova de login</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+    button { margin-top: 12px; padding: 10px 16px; font: inherit; }
+    pre { background: #f2f2f2; padding: 12px; white-space: pre-wrap; word-break: break-word; }
+    #botaoGoogle { margin-top: 16px; min-height: 44px; }
+  </style>
+</head>
+<body>
+  <h1>Prova de login</h1>
+  <p>Página descartável. Não usa dado real e não faz parte da agenda.</p>
+
+  <label for="clientId">ID do cliente do Google</label>
+  <input id="clientId" autocomplete="off" placeholder="…apps.googleusercontent.com">
+  <label for="apiUrl">Endereço do script (termina em /exec)</label>
+  <input id="apiUrl" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+  <button id="preparar" type="button">Guardar e mostrar o botão do Google</button>
+
+  <div id="botaoGoogle"></div>
+
+  <h2>Resultado</h2>
+  <pre id="resultado" role="status">Ainda não houve login.</pre>
+
+  <h2>O que ficou guardado neste aparelho</h2>
+  <pre id="guardado"></pre>
+  <button id="limpar" type="button">Apagar o que ficou guardado</button>
+
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <script>
+    (function () {
+      var CHAVE = 'prova.login';
+      var el = function (id) { return document.getElementById(id); };
+
+      function ler() {
+        try { return JSON.parse(localStorage.getItem(CHAVE) || '{}'); } catch (e) { return { erro: 'localStorage indisponível: ' + e.message }; }
+      }
+      function gravar(dados) {
+        try { localStorage.setItem(CHAVE, JSON.stringify(dados)); return true; } catch (e) { return false; }
+      }
+      function mostrarGuardado() {
+        var d = ler();
+        el('guardado').textContent = JSON.stringify(d, null, 2) +
+          '\n\nModo instalado (tela de início): ' + (window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'sim' : 'não');
+        if (d.clientId) el('clientId').value = d.clientId;
+        if (d.apiUrl) el('apiUrl').value = d.apiUrl;
+      }
+
+      function aoReceberCredencial(resposta) {
+        el('resultado').textContent = 'Token recebido do Google. Enviando ao script…';
+        fetch(el('apiUrl').value.trim(), {
+          method: 'POST',
+          cache: 'no-store',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ idToken: resposta.credential })
+        })
+          .then(function (r) { return r.text(); })
+          .then(function (texto) {
+            var json;
+            try { json = JSON.parse(texto); } catch (e) { throw new Error('O script não devolveu JSON: ' + texto.slice(0, 200)); }
+            el('resultado').textContent = JSON.stringify(json, null, 2);
+            var d = ler();
+            d.ultimoLogin = { email: json.email, quando: new Date().toLocaleString('pt-BR') };
+            d.gravou = gravar(d);
+            mostrarGuardado();
+          })
+          .catch(function (erro) {
+            el('resultado').textContent = 'FALHOU a chamada ao script: ' + erro.message;
+          });
+      }
+
+      el('preparar').onclick = function () {
+        var d = ler();
+        d.clientId = el('clientId').value.trim();
+        d.apiUrl = el('apiUrl').value.trim();
+        gravar(d);
+        if (!window.google || !google.accounts || !google.accounts.id) {
+          el('resultado').textContent = 'O login do Google ainda não carregou. Espere um instante e toque de novo.';
+          return;
+        }
+        google.accounts.id.initialize({ client_id: d.clientId, callback: aoReceberCredencial });
+        google.accounts.id.renderButton(el('botaoGoogle'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'pt-BR' });
+        el('resultado').textContent = 'Botão pronto. Toque em "Fazer login com o Google".';
+      };
+
+      el('limpar').onclick = function () {
+        try { localStorage.removeItem(CHAVE); } catch (e) {}
+        mostrarGuardado();
+      };
+
+      mostrarGuardado();
+    })();
+  </script>
+</body>
+</html>
