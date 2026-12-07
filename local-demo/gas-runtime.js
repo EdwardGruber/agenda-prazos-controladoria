@@ -126,6 +126,28 @@ class MockRange {
     return this;
   }
 
+  // Grava uma matriz de valores na faixa; erra se o tamanho não bate, como o Apps Script.
+  setValues(matrix) {
+    if (matrix.length !== this.numRows || matrix.some((row) => row.length !== this.numCols)) {
+      throw new Error('The number of rows or columns in the data does not match the number in the range.');
+    }
+    matrix.forEach((row, r) => row.forEach((value, c) => {
+      new MockRange(this.sheet, this.startRow + r, this.startCol + c, 1, 1).setValue(value);
+    }));
+    return this;
+  }
+
+  // Marca as células como texto ('@'): o valor gravado depois não vira fórmula nem número.
+  setNumberFormat(format) {
+    this.sheet._assertWritable();
+    for (let r = 0; r < this.numRows; r++) {
+      for (let c = 0; c < this.numCols; c++) {
+        this.sheet._ensureCell(this.startRow + r, this.startCol + c).format.numberFormat = format;
+      }
+    }
+    return this;
+  }
+
   getDataValidation() {
     const cell = this.sheet._getCell(this.startRow, this.startCol);
     return cell.validation || null;
@@ -246,6 +268,14 @@ function createGasRuntime(options = {}) {
     },
     getSheets() {
       return this.sheets.slice();
+    },
+    insertSheet(name) {
+      if (this.getSheetByName(name)) throw new Error('A sheet with the name "' + name + '" already exists.');
+      sheet._assertWritable();
+      const novo = new MockSheet(this, name);
+      novo.id = this.sheets.reduce((max, s) => Math.max(max, s.getSheetId()), 0) + 1;
+      this.sheets.push(novo);
+      return novo;
     },
     getOwner() {
       return { getEmail: () => 'controladoria@escritorio-exemplo.local' };
@@ -469,7 +499,7 @@ function createGasRuntime(options = {}) {
 
   vm.createContext(sandbox);
 
-  const gsFiles = ['Config.gs', 'Domain.gs', 'SheetRepository.gs', 'Management.gs', 'Access.gs', 'Code.gs'];
+  const gsFiles = ['Config.gs', 'Domain.gs', 'SheetRepository.gs', 'Management.gs', 'Access.gs', 'Users.gs', 'Code.gs'];
   for (const file of gsFiles) {
     const code = fs.readFileSync(path.join(SRC_DIR, file), 'utf8');
     vm.runInContext(code, sandbox, { filename: file });
@@ -510,8 +540,31 @@ function createGasRuntime(options = {}) {
     return null;
   }
 
+  const USERS_HEADER = ['E-mail', 'Nome', 'Papel', 'Situação', 'Pedido em', 'Decidido por', 'Decidido em'];
+
+  // Linhas de dados da aba "Usuários" (sem o cabeçalho), como textos; [] se a aba não existe.
+  function usersRows() {
+    const aba = spreadsheet.getSheetByName('Usuários');
+    if (!aba || aba.getLastRow() < 2) return [];
+    return aba.getRange(2, 1, aba.getLastRow() - 1, 7).getDisplayValues();
+  }
+
+  // Simula uma pessoa digitando na planilha: grava a linha crua, sem normalizar nada.
+  function putUserRow(cells) {
+    let aba = spreadsheet.getSheetByName('Usuários');
+    if (!aba) {
+      aba = new MockSheet(spreadsheet, 'Usuários');
+      aba.id = spreadsheet.sheets.reduce((max, s) => Math.max(max, s.getSheetId()), 0) + 1;
+      aba.rows.push(USERS_HEADER.map((h) => makeCell(h)));
+      spreadsheet.sheets.push(aba);
+    }
+    aba.rows.push(cells.map((c) => makeCell(c)));
+  }
+
   return {
     api: sandbox,
+    usersRows,
+    putUserRow,
     sheet,
     spreadsheet,
     runtime,

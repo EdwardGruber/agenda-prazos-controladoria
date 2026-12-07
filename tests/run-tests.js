@@ -629,6 +629,65 @@ test('A2. Token do Google: exige aud, emissor, e-mail verificado e no máximo 10
   assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'CONFIG_ERROR');
 });
 
+test('U1. Papel vem da aba; ADMIN_EMAILS é sempre administrador; desconhecido não tem acesso', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet;
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'ninguem@gmail.com').status, 'DESCONHECIDO');
+  const adm = env.api.resolveAccessForEmail_(ss, 'ADMIN@escritorio-exemplo.local ');
+  assert.deepStrictEqual([adm.status, adm.role, adm.canEdit, adm.isAdmin], ['ATIVO', 'ADMIN', true, true]);
+  env.putUserRow([' Maria@Gmail.com ', 'Maria', 'Leitor', 'Ativo', '', '', '']);
+  const m = env.api.resolveAccessForEmail_(ss, 'maria@gmail.com');
+  assert.deepStrictEqual([m.status, m.role, m.canEdit, m.isAdmin, m.permissionLabel], ['ATIVO', 'VIEWER', false, false, 'Somente leitura']);
+});
+
+test('U2. Aba editada à mão falha fechada', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet;
+  env.putUserRow(['a@x.com', '', 'Chefe', 'Ativo', '', '', '']);       // papel desconhecido
+  env.putUserRow(['b@x.com', '', 'Editor', 'Liberado', '', '', '']);   // situação desconhecida
+  env.putUserRow(['c@x.com', '', 'Editor', 'Ativo', '', '', '']);
+  env.putUserRow(['c@x.com', '', 'Editor', 'Bloqueado', '', '', '']);  // repetido: vale o mais restritivo
+  env.putUserRow(['', '', 'Administrador', 'Ativo', '', '', '']);      // sem e-mail
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'a@x.com').role, 'VIEWER');
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'b@x.com').status, 'BLOQUEADO');
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'c@x.com').status, 'BLOQUEADO');
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, '').status, 'DESCONHECIDO');
+});
+
+test('U3. Pedido de acesso: um por e-mail, limite de 50, texto nunca vira fórmula', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet;
+  assert.strictEqual(env.api.requestAccess_(ss, 'novo@gmail.com', '=HYPERLINK("x")'), 'PENDENTE');
+  assert.strictEqual(env.api.requestAccess_(ss, 'NOVO@gmail.com', 'Novo'), 'PENDENTE');
+  assert.strictEqual(env.usersRows().filter((r) => r[0] === 'novo@gmail.com').length, 1);
+  assert.ok(!/^[=+\-@]/.test(env.usersRows()[0][1]));
+  for (let i = 0; i < 49; i++) env.api.requestAccess_(ss, 'p' + i + '@gmail.com', '');
+  assert.strictEqual(env.api.requestAccess_(ss, 'a-mais@gmail.com', ''), 'LIMITE');
+  assert.strictEqual(env.api.countPendingRequests_(ss), 50);
+});
+
+test('U4. Administrador aprova, troca papel, recusa (bloqueia) e reativa; não mexe em si nem no fixo', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const ss = env.spreadsheet; const adm = 'admin@escritorio-exemplo.local';
+  env.api.requestAccess_(ss, 'novo@gmail.com', 'Novo');
+  env.api.setUser_(ss, adm, { email: 'novo@gmail.com', action: 'approve', role: 'EDITOR' });
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'novo@gmail.com').canEdit, true);
+  env.api.setUser_(ss, adm, { email: 'novo@gmail.com', action: 'block' });
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'novo@gmail.com').status, 'BLOQUEADO');
+  assert.strictEqual(env.api.requestAccess_(ss, 'novo@gmail.com', ''), 'BLOQUEADO'); // recusado não pede de novo
+  env.api.setUser_(ss, adm, { email: 'novo@gmail.com', action: 'reactivate', role: 'VIEWER' });
+  assert.strictEqual(env.api.resolveAccessForEmail_(ss, 'novo@gmail.com').role, 'VIEWER');
+  env.api.setUser_(ss, adm, { email: 'outra@gmail.com', action: 'add', role: 'ADMIN' });
+  for (const p of [{ email: adm, action: 'block' }, { email: adm, action: 'setRole', role: 'VIEWER' },
+    { email: 'nao-existe@x.com', action: 'approve', role: 'EDITOR' }, { email: 'sem-arroba', action: 'add', role: 'EDITOR' },
+    { email: 'z@x.com', action: 'add', role: 'DONO' }]) {
+    assert.throws(() => env.api.setUser_(ss, adm, p), (e) => e.appCode === 'USER_INVALID');
+  }
+  assert.throws(() => env.api.setUser_(ss, 'outra@gmail.com', { email: 'outra@gmail.com', action: 'block' }), (e) => e.appCode === 'USER_INVALID');
+  const linha = env.usersRows().find((r) => r[0] === 'novo@gmail.com');
+  assert.strictEqual(linha[5], adm); assert.ok(linha[6]);
+});
+
 (async function main() {
   let passed = 0;
   let failed = 0;
