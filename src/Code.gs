@@ -156,8 +156,8 @@ function apiLogin(payload) {
     if (status !== 'ATIVO' || !access.role) return { ok: false, code: 'ACCESS_BLOCKED', message: ACCESS_BLOCKED_MESSAGE_ };
     return { ok: true, session: signSession_(who.email, now), userAccess: publicAccess_(access) };
   } catch (err) {
-    if (err && err.appCode === 'AUTH_REQUIRED') return { ok: false, code: 'AUTH_REQUIRED', message: err.message };
-    if (err && err.appCode === 'USER_INVALID') return authRequired_();
+    // Token inválido ou não confirmado: o mesmo erro genérico de toda chamada sem sessão.
+    if (err && (err.appCode === 'AUTH_REQUIRED' || err.appCode === 'USER_INVALID')) return authRequired_();
     return {
       ok: false,
       code: (err && err.appCode) || 'LOGIN_ERROR',

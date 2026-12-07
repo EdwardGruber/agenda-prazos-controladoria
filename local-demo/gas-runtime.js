@@ -568,12 +568,15 @@ function createGasRuntime(options = {}) {
   const PERM_BY_ROLE = { ADMIN: 'ADMIN', EDITOR: 'EDIT', VIEWER: 'VIEW' };
 
   // Começa com uma pessoa ativa (por padrão, editora), como antes do login próprio.
-  setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
+  // Com seedActiveUser: false, começa como a produção no primeiro dia: sem a aba "Usuários"
+  // e sem acesso da chamada.
+  const seedActiveUser = options.seedActiveUser !== false;
+  if (seedActiveUser) setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
 
   // Recarregar os dados apaga as outras abas; a pessoa atual volta a ter a linha dela.
   function resetData(referenceDateIso) {
     loadInitialData(referenceDateIso);
-    setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
+    if (seedActiveUser) setActiveUser(runtime.currentUser.email, PERM_BY_ROLE[runtime.currentUser.role] || 'EDIT');
   }
 
   return {

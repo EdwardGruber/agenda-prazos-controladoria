@@ -655,7 +655,8 @@ test('U2. Aba editada à mão falha fechada', () => {
 });
 
 test('U3. Pedido de acesso: um por e-mail, limite de 50, texto nunca vira fórmula', () => {
-  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  assert.strictEqual(env.spreadsheet.getSheetByName('Usuários'), null);
   const ss = env.spreadsheet;
   assert.strictEqual(env.api.requestAccess_(ss, 'novo@gmail.com', '=HYPERLINK("x")'), 'PENDENTE');
   assert.strictEqual(env.api.requestAccess_(ss, 'NOVO@gmail.com', 'Novo'), 'PENDENTE');
@@ -689,7 +690,8 @@ test('U4. Administrador aprova, troca papel, recusa (bloqueia) e reativa; não m
 });
 
 test('U5. Toda gravação de usuários faz flush antes de soltar a trava', () => {
-  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  assert.strictEqual(env.spreadsheet.getSheetByName('Usuários'), null);
   const ss = env.spreadsheet; const adm = 'admin@escritorio-exemplo.local';
   const confere = (fn) => {
     env.events.length = 0;
@@ -822,6 +824,36 @@ test('D6. doGet responde texto pelo ContentService, sem página do HtmlService',
   env.setProperty('PAGES_URL', 'https://exemplo.github.io/agenda/');
   assert.strictEqual(env.api.doGet().getContent(), 'A Agenda de Prazos mudou de endereço.\nhttps://exemplo.github.io/agenda/');
   assert.strictEqual(env.runtime.htmlServiceCalls, 0);
+});
+
+test('D7. Primeiro dia: o primeiro login desconhecido cria a aba Usuários e vira pedido', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  assert.strictEqual(env.spreadsheet.getSheetByName('Usuários'), null);
+  assert.throws(() => env.api.resolveUserAccess(), (e) => e.appCode === 'AUTH_REQUIRED');
+  assert.strictEqual(loginAs(env, 'primeira@gmail.com').code, 'ACCESS_PENDING');
+  const aba = env.spreadsheet.getSheetByName('Usuários');
+  assert.ok(aba);
+  assert.deepStrictEqual(aba.getRange(1, 1, 1, aba.getLastColumn()).getDisplayValues()[0],
+    ['E-mail', 'Nome', 'Papel', 'Situação', 'Pedido em', 'Decidido por', 'Decidido em']);
+  assert.deepStrictEqual(env.usersRows().map((r) => [r[0], r[2], r[3]]), [['primeira@gmail.com', 'Leitor', 'Pendente']]);
+  assert.strictEqual(env.sheet._writeLog.length, 0);
+  const adm = loginAs(env, 'admin@escritorio-exemplo.local');
+  assert.strictEqual(adm.ok, true);
+  assert.strictEqual(env.usersRows().length, 1, 'o administrador fixo não ganha linha');
+  assert.strictEqual(env.request('apiGetAgendaData', undefined, adm.session).meta.pendingAccessRequests, 1);
+});
+
+test('D8. Login com token do Google inválido recebe o erro genérico', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  const generico = { ok: false, code: 'AUTH_REQUIRED', message: 'Entre novamente para continuar.' };
+  env.setTokenInfo(null);
+  assert.deepStrictEqual(env.request('apiLogin', { idToken: 'x' }), generico);
+  assert.deepStrictEqual(env.request('apiLogin', undefined), generico);
+  const now = Date.now();
+  env.setTokenInfo({ aud: 'outro-cliente', iss: 'accounts.google.com', email: 'a@gmail.com', email_verified: 'true',
+    iat: String(Math.floor(now / 1000) - 5), exp: String(Math.floor(now / 1000) + 3000) });
+  assert.deepStrictEqual(env.request('apiLogin', { idToken: 't' }), generico);
+  assert.strictEqual(env.spreadsheet.getSheetByName('Usuários'), null);
 });
 
 test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
