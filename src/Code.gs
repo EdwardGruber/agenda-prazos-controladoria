@@ -104,7 +104,7 @@ function dispatchRequest_(bodyText) {
   var session = readSession_(body.session, Date.now());
   if (!session) return authRequired_();
 
-  var target = openTargetSheet(getAgendaConfig());
+  var target = openTargetSheet_(getAgendaConfig_());
   var access = resolveAccessForEmail_(target.spreadsheet, session.email);
   if (access.status === 'PENDENTE') return { ok: false, code: 'ACCESS_PENDING', message: ACCESS_PENDING_MESSAGE_ };
   if (access.status === 'BLOQUEADO') return { ok: false, code: 'ACCESS_BLOCKED', message: ACCESS_BLOCKED_MESSAGE_ };
@@ -123,21 +123,16 @@ function doPost(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function escapeHtmlText_(text) {
-  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-/** A agenda não é mais servida aqui: só um aviso com o endereço da versão instalável. */
+/**
+ * A agenda não é mais servida aqui: só um aviso em texto puro com o endereço da versão instalável.
+ * Texto pelo ContentService, e não página do HtmlService: assim não existe página deste
+ * script de onde google.script.run possa chamar as funções públicas.
+ */
 function doGet() {
   var url = String(PropertiesService.getScriptProperties().getProperty('PAGES_URL') || '').trim();
-  var html = '<p>A Agenda de Prazos mudou de endereço.</p>';
-  if (/^https:\/\/[^\s"'<>]+$/.test(url)) {
-    html += '<p><a href="' + escapeHtmlText_(url) + '" target="_top">' + escapeHtmlText_(url) + '</a></p>';
-  }
-  return HtmlService.createHtmlOutput(html)
-    .setTitle('Agenda de Prazos — Controladoria')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  var text = 'A Agenda de Prazos mudou de endereço.';
+  if (url) text += '\n' + url;
+  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.TEXT);
 }
 
 /**
@@ -148,7 +143,7 @@ function apiLogin(payload) {
   try {
     var now = Date.now();
     var who = verifyGoogleIdToken_(payload && payload.idToken, now);
-    var target = openTargetSheet(getAgendaConfig());
+    var target = openTargetSheet_(getAgendaConfig_());
     var ss = target.spreadsheet;
     var access = resolveAccessForEmail_(ss, who.email);
     var status = access.status;
@@ -221,9 +216,10 @@ function apiEnsureStableIds() {
 /** Lista de usuários. Só administrador. */
 function apiListUsers() {
   try {
-    var target = openTargetSheet(getAgendaConfig());
-    var access = resolveUserAccess(target.spreadsheet, target.sheet);
+    // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada é lido.
+    var access = resolveUserAccess();
     if (!access.isAdmin) return { ok: false, code: 'FORBIDDEN', message: FORBIDDEN_MESSAGE_ };
+    var target = openTargetSheet_(getAgendaConfig_());
     return { ok: true, users: listUsers_(target.spreadsheet) };
   } catch (err) {
     return { ok: false, code: err.appCode || 'USERS_ERROR', message: err.message || 'Erro ao ler a lista de usuários.' };
@@ -233,9 +229,10 @@ function apiListUsers() {
 /** Ação do administrador sobre um usuário (ver setUser_). Devolve a lista atualizada. */
 function apiSetUser(payload) {
   try {
-    var target = openTargetSheet(getAgendaConfig());
-    var access = resolveUserAccess(target.spreadsheet, target.sheet);
+    // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada muda.
+    var access = resolveUserAccess();
     if (!access.isAdmin) return { ok: false, code: 'FORBIDDEN', message: FORBIDDEN_MESSAGE_ };
+    var target = openTargetSheet_(getAgendaConfig_());
     return { ok: true, users: setUser_(target.spreadsheet, access.email, payload) };
   } catch (err) {
     return { ok: false, code: err.appCode || 'USERS_ERROR', message: err.message || 'Erro ao alterar a lista de usuários.' };

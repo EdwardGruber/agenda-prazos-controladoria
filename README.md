@@ -145,7 +145,7 @@ Opção 2 (vincular a um projeto já criado):
    - **Executar como:** `Eu` (`USER_DEPLOYING`), a conta do escritório, que autoriza os escopos uma única vez;
    - **Quem pode acessar:** `Qualquer pessoa` (`ANYONE_ANONYMOUS`).
 4. Clique em **Implantar** e copie a **URL do App da Web (`.../exec`)**.
-5. Esse endereço é o servidor da versão instalável, e não uma interface: toda chamada entra por `doPost`, com a sessão assinada, e só os métodos de uma lista fixa são aceitos. Sem sessão válida, a resposta é sempre o mesmo erro genérico. Aberto no navegador, o endereço mostra apenas o aviso "A Agenda de Prazos mudou de endereço." e, se `PAGES_URL` estiver definida, o link da versão instalável.
+5. Esse endereço é o servidor da versão instalável, e não uma interface: toda chamada entra por `doPost`, com a sessão assinada, e só os métodos de uma lista fixa são aceitos. Sem sessão válida, a resposta é sempre o mesmo erro genérico. Aberto no navegador, o endereço mostra apenas um texto simples, sem página da agenda: "A Agenda de Prazos mudou de endereço." e, se `PAGES_URL` estiver definida, o endereço da versão instalável na linha seguinte.
 
 ### Papéis e pedido de acesso
 

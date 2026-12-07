@@ -251,6 +251,7 @@ function createGasRuntime(options = {}) {
       ADMIN_EMAILS: 'admin@escritorio-exemplo.local'
     },
     tokenInfo: null,
+    htmlServiceCalls: 0,
     events: [], // ordem de flush e releaseLock, para os testes conferirem
     spreadsheets: {}
   };
@@ -461,11 +462,14 @@ function createGasRuntime(options = {}) {
         };
       }
     },
+    // O servidor não serve mais páginas: qualquer uso fica registrado para os testes recusarem.
     HtmlService: {
       createHtmlOutput(html) {
+        runtime.htmlServiceCalls++;
         return { getContent: () => String(html), setTitle() { return this; }, addMetaTag() { return this; } };
       },
       createHtmlOutputFromFile(filename) {
+        runtime.htmlServiceCalls++;
         const htmlPath = path.join(SRC_DIR, filename.endsWith('.html') ? filename : `${filename}.html`);
         return { getContent: () => fs.readFileSync(htmlPath, 'utf8') };
       }
@@ -578,6 +582,8 @@ function createGasRuntime(options = {}) {
     events: runtime.events,
     putUserRow,
     request,
+    // Como no começo de uma execução do Apps Script: nenhum acesso da chamada.
+    clearAccess() { sandbox.CURRENT_ACCESS_ = null; },
     sheet,
     spreadsheet,
     runtime,

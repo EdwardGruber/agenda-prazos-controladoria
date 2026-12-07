@@ -660,7 +660,7 @@ test('U3. Pedido de acesso: um por e-mail, limite de 50, texto nunca vira fórmu
   assert.strictEqual(env.api.requestAccess_(ss, 'novo@gmail.com', '=HYPERLINK("x")'), 'PENDENTE');
   assert.strictEqual(env.api.requestAccess_(ss, 'NOVO@gmail.com', 'Novo'), 'PENDENTE');
   assert.strictEqual(env.usersRows().filter((r) => r[0] === 'novo@gmail.com').length, 1);
-  assert.ok(!/^[=+\-@]/.test(env.usersRows()[0][1]));
+  assert.ok(!/^[=+\-@]/.test(env.usersRows().find((r) => r[0] === 'novo@gmail.com')[1]));
   for (let i = 0; i < 49; i++) env.api.requestAccess_(ss, 'p' + i + '@gmail.com', '');
   assert.strictEqual(env.api.requestAccess_(ss, 'a-mais@gmail.com', ''), 'LIMITE');
   assert.strictEqual(env.api.countPendingRequests_(ss), 50);
@@ -771,6 +771,57 @@ test('D3. Pedido, pendência, aprovação e bloqueio valem na chamada seguinte; 
   env.request('apiSetUser', { email: 'nova@gmail.com', action: 'block' }, adm);
   assert.strictEqual(env.request('apiGetAgendaData', undefined, nova).code, 'ACCESS_BLOCKED');
   assert.strictEqual(loginAs(env, 'nova@gmail.com').code, 'ACCESS_BLOCKED');
+});
+
+// Funções públicas (sem _ no fim) de src/*.gs, por categoria. Função pública nova tem de entrar numa delas.
+const PUBLIC_ENTRY = ['doGet', 'doPost', 'apiLogin'];
+const PUBLIC_GUARDED = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiListUsers', 'apiSetUser',
+  'apiChangeOption', 'apiCreateRecord', 'resolveUserAccess', 'fetchAgendaSnapshot', 'ensureStableIdsInSheet', 'saveRecordUpdate'];
+const PUBLIC_PURE = ['createAppError', 'findIdColumnIndex', 'isRowEmptyAtoP', 'mapSheetRowToRecord',
+  'normalizeText', 'normalizeDigits', 'normalizeAlphanumeric', 'pad2', 'isValidCalendarDate', 'formatDateToIsoInTimeZone',
+  'formatTimestampBr', 'getTodayIso', 'isoToBrDisplay', 'parseSheetDate', 'parseLastUpdated', 'preserveTextCell',
+  'isProtocoladoNao', 'isProtocoladoSim', 'isAwaitingProtocol', 'classifyRecordForDate', 'matchesSearchQuery',
+  'computeStringFingerprint', 'computeRecordVersion', 'computeEditableDiff', 'validateUpdatePayload',
+  'generateStableRecordId', 'mergeUniqueOptions', 'buildOptionsCatalog'];
+
+test('D5. Sem acesso da chamada, nenhuma função pública lê, grava ou devolve configuração', () => {
+  const fs = require('fs'); const path = require('path');
+  const srcDir = path.join(__dirname, '../src');
+  const publicas = fs.readdirSync(srcDir).filter((f) => f.endsWith('.gs'))
+    .flatMap((f) => [...fs.readFileSync(path.join(srcDir, f), 'utf8').matchAll(/^function\s+([A-Za-z0-9_$]+)\s*\(/gm)].map((m) => m[1]))
+    .filter((n) => !n.endsWith('_')).sort();
+  assert.deepStrictEqual(publicas, [...PUBLIC_ENTRY, ...PUBLIC_GUARDED, ...PUBLIC_PURE].sort());
+
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  env.putUserRow(['pedido@gmail.com', '', 'Leitor', 'Pendente', '', '', '']);
+  const linhasAntes = JSON.stringify(env.usersRows());
+  const propsAntes = JSON.stringify(env.runtime.properties);
+  env.setTokenInfo(null); // tokeninfo recusa: apiLogin não confirma ninguém
+  const lixo = { email: 'pedido@gmail.com', action: 'approve', role: 'ADMIN', key: 'responsavel', name: 'X',
+    recordId: 'PRZ-DEMO-0001', expectedVersion: 'v', changes: { proximosPassos: 'x', numeroProcesso: '1' }, idToken: 't' };
+  for (const nome of ['apiLogin', ...PUBLIC_GUARDED]) {
+    env.clearAccess();
+    let res; let erro = null;
+    try { res = env.api[nome](lixo, lixo); } catch (e) { erro = e; }
+    if (erro) assert.strictEqual(erro.appCode, 'AUTH_REQUIRED', nome + ': ' + erro.message);
+    else assert.deepStrictEqual([res.ok, res.code], [false, 'AUTH_REQUIRED'], nome);
+  }
+  assert.strictEqual(env.sheet._writeLog.length, 0);
+  assert.strictEqual(JSON.stringify(env.usersRows()), linhasAntes);
+  assert.strictEqual(JSON.stringify(env.runtime.properties), propsAntes);
+  for (const nome of ['getAgendaConfig', 'openTargetSheet', 'acquireAgendaLock', 'readValidationDropdownOptions', 'garantirIdsNaPlanilha', 'include']) {
+    assert.strictEqual(typeof env.api[nome], 'undefined', nome + ' não pode ser pública');
+  }
+});
+
+test('D6. doGet responde texto pelo ContentService, sem página do HtmlService', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const semUrl = env.api.doGet();
+  assert.strictEqual(semUrl.getMimeType(), 'TEXT');
+  assert.strictEqual(semUrl.getContent(), 'A Agenda de Prazos mudou de endereço.');
+  env.setProperty('PAGES_URL', 'https://exemplo.github.io/agenda/');
+  assert.strictEqual(env.api.doGet().getContent(), 'A Agenda de Prazos mudou de endereço.\nhttps://exemplo.github.io/agenda/');
+  assert.strictEqual(env.runtime.htmlServiceCalls, 0);
 });
 
 test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {

@@ -62,7 +62,7 @@ var MIN_TECHNICAL_COL_INDEX = 17; // Coluna Q em diante
 /**
  * Carrega as configurações das ScriptProperties com valores padrão seguros.
  */
-function getAgendaConfig() {
+function getAgendaConfig_() {
   var props = PropertiesService.getScriptProperties();
   var spreadsheetId = String(props.getProperty('SPREADSHEET_ID') || '').trim();
   var sheetName = String(props.getProperty('SHEET_NAME') || '').trim();

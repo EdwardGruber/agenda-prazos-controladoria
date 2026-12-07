@@ -29,14 +29,15 @@ function readManagedOptions_(target) {
 }
 
 function apiChangeOption(payload) {
-  var target = openTargetSheet(getAgendaConfig());
-  var access = resolveUserAccess(target.spreadsheet, target.sheet);
+  // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada é lido.
+  var access = resolveUserAccess();
   if (!access.canEdit) throw new Error('Apenas editores podem gerenciar opções.');
+  var target = openTargetSheet_(getAgendaConfig_());
   var key = payload && payload.key;
   var name = String(payload && payload.name || '').trim();
   if (['responsavel', 'priorizacao'].indexOf(key) < 0 || !name || name.length > 120 ||
       ['add', 'remove'].indexOf(payload.action) < 0) throw new Error('Opção inválida.');
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     var managed = readManagedOptions_(target);
     var list = managed[key] || fetchAgendaSnapshot().options[key];
@@ -111,14 +112,15 @@ function writeAgendaEvent_(target, config, row, idCol, id, diffs, access, savedA
 }
 
 function apiCreateRecord(payload) {
-  var config = getAgendaConfig();
-  var target = openTargetSheet(config);
-  var access = resolveUserAccess(target.spreadsheet, target.sheet);
+  // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada é lido.
+  var access = resolveUserAccess();
   if (!access.canEdit) throw new Error('Apenas editores podem cadastrar processos.');
+  var config = getAgendaConfig_();
+  var target = openTargetSheet_(config);
   if (!payload || !/^PRZ-[0-9a-f-]{36}$/i.test(payload.recordId) || !String((payload.changes || {}).numeroProcesso || '').trim()) throw new Error('Informe o número do processo.');
   var validation = validateUpdatePayload({ recordId: payload.recordId, expectedVersion: 'new', changes: payload.changes });
   if (!validation.valid) throw new Error(validation.message);
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     var snap = fetchAgendaSnapshot();
     var existing = snap.records.find(function (r) { return r.id === payload.recordId; });

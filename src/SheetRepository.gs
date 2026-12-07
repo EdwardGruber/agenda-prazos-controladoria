@@ -13,7 +13,7 @@
 /**
  * Abre a planilha e a aba configuradas.
  */
-function openTargetSheet(config) {
+function openTargetSheet_(config) {
   var spreadsheet = null;
   try {
     if (config.spreadsheetId) {
@@ -68,7 +68,8 @@ function createAppError(code, message, extra) {
 /**
  * Acesso da chamada em curso, já conferido por handleRequest_ (Code.gs) a partir da sessão
  * e da aba "Usuários". Sem ele (chamada fora de doPost, sem sessão), recusa: nada é lido nem gravado.
- * Os parâmetros ficam pela compatibilidade com quem chama.
+ * Os parâmetros não são usados (ficam pela compatibilidade): quem chama confere o acesso
+ * antes de abrir a planilha.
  */
 function resolveUserAccess(spreadsheet, sheet) {
   var access = CURRENT_ACCESS_;
@@ -101,7 +102,7 @@ function findIdColumnIndex(headerValues, idHeaderName) {
 /**
  * Lê opções de listas suspensas (DataValidation) configuradas na planilha para enriquecer os filtros/seletores.
  */
-function readValidationDropdownOptions(sheet, lastRow) {
+function readValidationDropdownOptions_(sheet, lastRow) {
   var result = {
     tribunal: [],
     priorizacao: [],
@@ -207,11 +208,12 @@ function mapSheetRowToRecord(rawRow, displayRow, rowNumber, idColIndex, timeZone
  * Nunca modifica células, nunca altera "Última atualização" e funciona para usuários VIEWER.
  */
 function fetchAgendaSnapshot() {
-  var config = getAgendaConfig();
-  var target = openTargetSheet(config);
+  // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada é lido.
+  var userAccess = resolveUserAccess();
+  var config = getAgendaConfig_();
+  var target = openTargetSheet_(config);
   var spreadsheet = target.spreadsheet;
   var sheet = target.sheet;
-  var userAccess = resolveUserAccess(spreadsheet, sheet);
 
   var lastRow = sheet.getLastRow();
   var lastCol = Math.max(sheet.getLastColumn(), AGENDA_COLUMNS.OBSERVACAO_P);
@@ -239,7 +241,7 @@ function fetchAgendaSnapshot() {
     }
   }
 
-  var validationOptions = readValidationDropdownOptions(sheet, lastRow);
+  var validationOptions = readValidationDropdownOptions_(sheet, lastRow);
   var optionsCatalog = buildOptionsCatalog(records, validationOptions);
   var managedOptions = readManagedOptions_(target);
   var history = readHistory_(spreadsheet);
@@ -281,7 +283,7 @@ function fetchAgendaSnapshot() {
 /**
  * Obtém um lock adequado (funciona tanto em script vinculado quanto em Web App standalone).
  */
-function acquireAgendaLock() {
+function acquireAgendaLock_() {
   var lock = null;
   if (typeof LockService !== 'undefined' && LockService) {
     lock = (LockService.getDocumentLock && LockService.getDocumentLock()) ||
@@ -305,9 +307,10 @@ function acquireAgendaLock() {
  * Não altera nenhuma coluna de A a P nem a data de Última atualização.
  */
 function ensureStableIdsInSheet() {
-  var config = getAgendaConfig();
-  var target = openTargetSheet(config);
-  var userAccess = resolveUserAccess(target.spreadsheet, target.sheet);
+  // Acesso conferido antes de abrir a planilha: sem acesso da chamada, nada é lido.
+  var userAccess = resolveUserAccess();
+  var config = getAgendaConfig_();
+  var target = openTargetSheet_(config);
 
   if (!userAccess.canEdit) {
     return {
@@ -317,7 +320,7 @@ function ensureStableIdsInSheet() {
     };
   }
 
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     var sheet = target.sheet;
     var lastRow = sheet.getLastRow();
@@ -376,13 +379,8 @@ function ensureStableIdsInSheet() {
  * ao identificador estável, validando permissão do usuário e conflito de edição simultânea.
  */
 function saveRecordUpdate(payload) {
-  var config = getAgendaConfig();
-  var target = openTargetSheet(config);
-  var spreadsheet = target.spreadsheet;
-  var sheet = target.sheet;
-
-  // 1) Bloqueio obrigatório no servidor para usuários somente leitura
-  var userAccess = resolveUserAccess(spreadsheet, sheet);
+  // 1) Bloqueio obrigatório no servidor para usuários somente leitura, antes de abrir a planilha
+  var userAccess = resolveUserAccess();
   if (!userAccess.canEdit) {
     return {
       ok: false,
@@ -390,6 +388,11 @@ function saveRecordUpdate(payload) {
       message: 'Seu acesso à planilha é somente leitura. O servidor bloqueou a gravação de alterações.'
     };
   }
+
+  var config = getAgendaConfig_();
+  var target = openTargetSheet_(config);
+  var spreadsheet = target.spreadsheet;
+  var sheet = target.sheet;
 
   // 2) Validação dos dados enviados
   var validation = validateUpdatePayload(payload);
@@ -401,7 +404,7 @@ function saveRecordUpdate(payload) {
     };
   }
 
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     var lastRow = sheet.getLastRow();
     var lastCol = Math.max(sheet.getLastColumn(), AGENDA_COLUMNS.OBSERVACAO_P);

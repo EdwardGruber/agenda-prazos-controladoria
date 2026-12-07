@@ -184,7 +184,7 @@ function sanitizeUserName_(name) {
 }
 
 function userNowText_() {
-  return formatTimestampBr(new Date(), getAgendaConfig().timezone);
+  return formatTimestampBr(new Date(), getAgendaConfig_().timezone);
 }
 
 function appendUserRow_(aba, cells) {
@@ -208,7 +208,7 @@ function requestAccess_(ss, email, name) {
   if (!isValidUserEmail_(key)) {
     throw createAppError('USER_INVALID', 'E-mail inválido.');
   }
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     // Administrador fixo nunca precisa pedir; quem já está na lista não ganha linha nova.
     if (isFixedAdmin_(key)) return 'PENDENTE';
@@ -237,7 +237,7 @@ function setUser_(ss, actorEmail, params) {
   var target = normalizeUserEmail_(params && params.email);
   var action = String(params && params.action || '');
   var role = params && params.role !== undefined && params.role !== null ? String(params.role) : '';
-  var lock = acquireAgendaLock();
+  var lock = acquireAgendaLock_();
   try {
     if (!resolveAccessForEmail_(ss, actor).isAdmin) throw userError_('Só administradores podem alterar a lista de usuários.');
     if (!isValidUserEmail_(target)) throw userError_('E-mail inválido.');
