@@ -7,7 +7,7 @@
     "build:pages": "node pages/build.js",
     "demo": "node local-demo/server.js",
     "start": "node local-demo/server.js",
-    "test": "node tests/run-tests.js && node --test tests/pages.test.js",
+    "test": "node tests/run-tests.js && node --test tests/pages.test.js tests/interface.test.js",
     "clasp:login": "npx @google/clasp login",
     "clasp:push": "npx @google/clasp push",
     "clasp:pull": "npx @google/clasp pull",

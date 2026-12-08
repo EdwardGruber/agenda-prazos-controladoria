@@ -2,10 +2,10 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <title>Agenda de Prazos — Controladoria</title>
+  <title>Hub Mariane S. Volpato — Agenda de prazos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:wght@500;600&display=swap" rel="stylesheet">
   <?!= include('Styles'); ?>
 </head>
 <body>
@@ -27,316 +27,288 @@
     </div>
   </div>
 
+  <!-- Barra de carregamento no topo: avança enquanto houver chamada ao servidor. Decorativa: o texto fica no indicador da consulta. -->
+  <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
+
   <div class="app-shell">
-    <!-- Menu lateral no formato do LB Hub: marca, grupo com rótulo e itens com ícone em quadrado -->
+    <!-- Barra lateral escura: marca, os três destinos e o rodapé (acesso, consulta, ações e Sair) -->
     <aside class="sidebar" aria-label="Navegação principal">
-      <div>
+      <div class="sidebar-top">
         <div class="sidebar-brand">
-          <div class="brand-emblem" aria-hidden="true">CP</div>
+          <div class="brand-emblem" aria-hidden="true">MV</div>
           <div>
-            <h2 class="sidebar-title">Controladoria</h2>
-            <div class="sidebar-sub">Direito Bancário</div>
+            <h2 class="sidebar-title">Hub Mariane S. Volpato</h2>
+            <div class="sidebar-sub">Controladoria jurídica · Direito bancário</div>
           </div>
         </div>
 
-        <nav class="sidebar-nav">
-          <div class="nav-group-label">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-            Agenda de prazos
-          </div>
-          <button type="button" id="navDashboard" class="nav-item active">
-            <span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></span>
-            <span class="nav-label">Painel &amp; Gráficos</span>
-          </button>
-          <button type="button" id="navAttention" class="nav-item">
+        <nav class="sidebar-nav" aria-label="Destinos">
+          <button type="button" class="nav-item" data-view="hoje" aria-current="page">
             <span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
-            <span class="nav-label">Atenção do dia</span>
+            <span class="nav-label">Hoje</span>
             <span id="navCountAttention" class="nav-pill nav-pill-alert">0</span>
           </button>
-          <button type="button" id="navAll" class="nav-item">
+          <button type="button" class="nav-item" data-view="agenda">
             <span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span>
-            <span class="nav-label">Toda a agenda</span>
+            <span class="nav-label">Agenda</span>
             <span id="navCountAll" class="nav-pill">0</span>
+          </button>
+          <button type="button" class="nav-item" data-view="painel">
+            <span class="nav-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></span>
+            <span class="nav-label">Painel</span>
           </button>
         </nav>
       </div>
 
-      <div class="sidebar-footer">
-        <div class="sidebar-meta-card">
-          <strong id="metaSheetInfo">Carregando planilha...</strong>
-          <span id="metaTimezoneInfo">Fuso: America/Sao_Paulo</span>
-          <span id="metaSyncInfo"></span>
-        </div>
+      <!-- No celular, este mesmo rodapé vira o painel do botão "Mais" (reposicionado pelo CSS, sem duplicar). -->
+      <div class="sidebar-footer" id="sidebarFooter">
+        <span id="userAccessBadge" class="access-badge viewer">Verificando acesso...</span>
+        <p class="consulted" id="consultedIndicator">
+          <span class="consulted-dot" aria-hidden="true"></span>
+          <span id="metaSyncInfo">Carregando planilha...</span>
+        </p>
+        <button id="manageLists" type="button" class="btn btn-side hidden">Gerenciar listas</button>
+        <button type="button" id="btnInitIds" class="btn btn-side hidden">Inicializar IDs estáveis</button>
+        <!-- Lugar reservado para o botão "Usuários" do login próprio (só administradores o verão). -->
+        <div class="topbar-actions"></div>
       </div>
     </aside>
 
-    <!-- Área de Trabalho Principal -->
     <div class="workspace-main">
-      <header class="topbar">
-        <div class="topbar-inner">
-          <div class="topbar-heading">
-            <h1>Agenda de Prazos</h1>
-            <div class="topbar-subline">
-              <span>Painel analítico e operacional da controladoria</span>
+      <!-- Barra fixa de vidro fosco: título, data consultada, contadores em anel, busca rápida e Atualizar -->
+      <header class="pagebar" id="pageBar">
+        <div class="pagebar-inner">
+          <div class="pagebar-heading">
+            <h1 id="pageTitle" tabindex="-1">Hoje</h1>
+            <div class="date-nav" role="group" aria-label="Data consultada">
+              <button type="button" id="btnPrevDay" class="btn btn-icon" aria-label="Dia anterior" title="Dia anterior"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+              <span id="referenceDateDisplay" class="date-line" aria-live="polite">--/--/----</span>
+              <button type="button" id="btnNextDay" class="btn btn-icon" aria-label="Próximo dia" title="Próximo dia"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+              <input type="date" id="referenceDateInput" class="date-input" aria-label="Escolher outra data de consulta">
+              <button type="button" id="btnToday" class="btn btn-sm btn-ghost hidden">Voltar para hoje</button>
             </div>
           </div>
-          <div class="topbar-actions">
-            <button id="newRecord" type="button" class="btn btn-topbar hidden">+ Novo processo</button>
-            <button id="manageLists" type="button" class="btn btn-topbar hidden">Gerenciar listas</button>
-            <span id="userAccessBadge" class="access-badge viewer">Verificando acesso...</span>
-            <button type="button" id="btnInitIds" class="btn btn-warn btn-sm hidden">Inicializar IDs estáveis</button>
-            <button type="button" id="btnRefresh" class="btn btn-topbar">Atualizar</button>
+
+          <div class="pagebar-tools">
+            <div class="ring-counters" id="ringCounters" role="group" aria-label="Contadores da pauta do dia">
+              <button type="button" class="ring-counter ring-pending" data-counter="pending" aria-pressed="false" aria-describedby="counterPendingDesc">
+                <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-track" cx="18" cy="18" r="15.9155"/><circle class="ring-fill" cx="18" cy="18" r="15.9155" pathLength="100"/></svg>
+                <span class="ring-text"><span class="ring-count" id="kpiPending">0</span> <span class="ring-word">pendentes</span></span>
+              </button>
+              <button type="button" class="ring-counter ring-fatal" data-counter="fatal" aria-pressed="false" aria-describedby="counterFatalDesc">
+                <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-track" cx="18" cy="18" r="15.9155"/><circle class="ring-fill" cx="18" cy="18" r="15.9155" pathLength="100"/></svg>
+                <span class="ring-text"><span class="ring-count" id="kpiFatal">0</span> <span class="ring-word">fatais</span></span>
+              </button>
+              <button type="button" class="ring-counter ring-juntada" data-counter="juntada" aria-pressed="false" aria-describedby="counterJuntadaDesc">
+                <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-track" cx="18" cy="18" r="15.9155"/><circle class="ring-fill" cx="18" cy="18" r="15.9155" pathLength="100"/></svg>
+                <span class="ring-text"><span class="ring-count" id="kpiJuntada">0</span> <span class="ring-word">juntadas</span></span>
+              </button>
+              <!-- Textos dos cartões antigos, agora descrição dos contadores (o de pendentes também vai sob o título do grupo). -->
+              <span id="counterPendingDesc" class="visually-hidden">Data fatal anterior + Protocolado = Não ou em branco — a passagem da data, sozinha, não comprova perda de prazo</span>
+              <span id="counterFatalDesc" class="visually-hidden">Registros com Data fatal igual à data consultada</span>
+              <span id="counterJuntadaDesc" class="visually-hidden">Registros com Data da juntada igual à data consultada</span>
+            </div>
+            <button type="button" id="btnQuickSearch" class="btn btn-search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <span>Buscar</span>
+              <kbd id="quickSearchKbd" aria-hidden="true">Ctrl K</kbd>
+            </button>
+            <button type="button" id="btnRefresh" class="btn btn-refresh">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+              <span>Atualizar</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <main class="container">
+      <main class="container" id="mainContent">
         <!-- Alerta global -->
         <div id="globalAlert" class="alert hidden" role="alert"></div>
 
-        <!-- Barra de Data de Consulta e Escopo -->
-        <section class="date-toolbar" aria-label="Data de consulta e modo de exibição">
-          <div class="date-nav">
-            <div class="date-label-block">
-              <span class="date-label-caption">Data usada na consulta</span>
-              <span id="referenceDateDisplay" class="date-label-value">--/--/----</span>
+        <!-- Hoje (pauta da data consultada) e Agenda (carteira inteira): a mesma lista de fichas -->
+        <section id="viewList" class="view" aria-labelledby="pageTitle">
+          <div class="list-toolbar">
+            <div class="search-input-wrap">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <label for="searchInput" class="visually-hidden">Filtrar esta lista</label>
+              <input type="search" id="searchInput" placeholder="Filtrar esta lista (processo ou cliente)…" autocomplete="off">
             </div>
-            <button type="button" id="btnPrevDay" class="btn btn-sm" title="Dia anterior">&larr; Anterior</button>
-            <button type="button" id="btnToday" class="btn btn-sm">Hoje</button>
-            <input type="date" id="referenceDateInput" class="date-input" aria-label="Escolher outra data de consulta">
-            <button type="button" id="btnNextDay" class="btn btn-sm" title="Próximo dia">Próximo &rarr;</button>
+            <button type="button" id="btnFilters" class="btn" aria-haspopup="dialog" aria-controls="filterPanel">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
+              <span>Filtros</span><span id="filterCount" class="filter-count"></span>
+            </button>
+            <button id="newRecord" type="button" class="btn btn-primary hidden">Novo prazo</button>
           </div>
+          <div id="filterChips" class="filter-chips"></div>
+          <p id="extraMatchesHint" class="list-hint hidden"></p>
 
-          <div class="toolbar-right">
-            <button type="button" id="btnToggleAnalytics" class="btn btn-sm">Ocultar gráficos</button>
-            <div class="scope-tabs" role="tablist" aria-label="Escopo da listagem">
-              <button type="button" id="tabAttention" class="scope-tab active" role="tab" aria-selected="true">
-                Atenção do dia (<span id="countTabAttention">0</span>)
-              </button>
-              <button type="button" id="tabAll" class="scope-tab" role="tab" aria-selected="false">
-                Toda a agenda (<span id="countTabAll">0</span>)
-              </button>
+          <section id="agendaList" class="agenda-list" aria-label="Lista de prazos" tabindex="-1">
+            <div id="loadingState" class="loading-state">
+              <span class="visually-hidden">Carregando prazos da planilha...</span>
+              <div class="skeleton" aria-hidden="true">
+                <div class="skeleton-ficha"><span class="skeleton-line skeleton-date"></span><span class="skeleton-body"><span class="skeleton-line skeleton-wide"></span><span class="skeleton-line skeleton-mid"></span><span class="skeleton-line skeleton-short"></span></span></div>
+                <div class="skeleton-ficha"><span class="skeleton-line skeleton-date"></span><span class="skeleton-body"><span class="skeleton-line skeleton-wide"></span><span class="skeleton-line skeleton-mid"></span><span class="skeleton-line skeleton-short"></span></span></div>
+                <div class="skeleton-ficha"><span class="skeleton-line skeleton-date"></span><span class="skeleton-body"><span class="skeleton-line skeleton-wide"></span><span class="skeleton-line skeleton-mid"></span><span class="skeleton-line skeleton-short"></span></span></div>
+                <div class="skeleton-ficha"><span class="skeleton-line skeleton-date"></span><span class="skeleton-body"><span class="skeleton-line skeleton-wide"></span><span class="skeleton-line skeleton-mid"></span><span class="skeleton-line skeleton-short"></span></span></div>
+              </div>
             </div>
-          </div>
+            <div id="agendaGroups" class="agenda-groups hidden"></div>
+            <div id="emptyState" class="empty-state hidden">
+              <h3 id="emptyStateTitle">Nenhum prazo encontrado</h3>
+              <p id="emptyStateDesc">Ajuste a data consultada, os filtros ou abra a Agenda.</p>
+            </div>
+          </section>
         </section>
 
-        <!-- Cartões KPI Executivos (Bento Assimétrico Editorial) -->
-        <section class="kpi-grid reveal-2" aria-label="Resumo operacional da data">
-          <div class="kpi-card pending">
-            <div id="heroSparkline" class="heroi-faisca" aria-hidden="true"></div>
-            <div class="kpi-top">
-              <div>
-                <span class="kpi-index">01 · Prioridade</span>
-                <div class="kpi-title">Pendentes de conferência</div>
-              </div>
-              <div class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
-              </div>
-            </div>
-            <div id="kpiPending" class="kpi-value">0</div>
-            <div class="kpi-sub">Data fatal anterior + Protocolado = Não ou em branco — a passagem da data, sozinha, não comprova perda de prazo</div>
-          </div>
-
-          <div class="kpi-card fatal">
-            <div class="kpi-top">
-              <div>
-                <span class="kpi-index">02 · Vencimento</span>
-                <div class="kpi-title">Prazos fatais na data</div>
-              </div>
-              <div class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-              </div>
-            </div>
-            <div id="kpiFatal" class="kpi-value">0</div>
-            <div class="kpi-sub">Registros com Data fatal igual à data consultada</div>
-          </div>
-
-          <div class="kpi-card juntada">
-            <div class="kpi-top">
-              <div>
-                <span class="kpi-index">03 · Peças</span>
-                <div class="kpi-title">Juntadas na data</div>
-              </div>
-              <div class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>
-              </div>
-            </div>
-            <div id="kpiJuntada" class="kpi-value">0</div>
-            <div class="kpi-sub">Registros com Data da juntada igual à data consultada</div>
-          </div>
-
-          <div class="kpi-card filtered">
-            <div class="kpi-top">
-              <div>
-                <span class="kpi-index">04 · Visão ativa</span>
-                <div class="kpi-title">Exibidos na carteira</div>
-              </div>
-              <div class="kpi-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m22 4-10 10.01-3-3"/></svg>
-              </div>
-            </div>
-            <div id="kpiVisible" class="kpi-value">0</div>
-            <div id="kpiVisibleSub" class="kpi-sub">Após busca e filtros aplicados na sua tela</div>
-          </div>
-        </section>
-
-        <!-- Painel Analítico com Gráficos Interativos -->
-        <section id="analyticsSection" class="analytics-section" aria-label="Gráficos da controladoria">
-          <div class="analytics-row-top">
-            <!-- Gráfico 1: Entrada / Fluxo de Processos por Data (Painel Neon Obsidian) -->
-            <article class="chart-card chart-card-dark">
-              <div class="chart-head">
-                <div>
-                  <h2 id="timelineChartTitle" class="chart-title">Fluxo de prazos e entradas por data</h2>
-                  <p id="timelineChartSub" class="chart-sub">Clique em qualquer dia no gráfico para navegar até a data</p>
+        <!-- Painel: os gráficos, contando o que contavam antes -->
+        <section id="viewPainel" class="view hidden" aria-labelledby="pageTitle">
+          <div id="analyticsSection" class="analytics-section">
+            <div class="analytics-row-top">
+              <!-- Gráfico 1: fluxo de prazos por dia / entradas e atualizações por data -->
+              <article class="chart-card">
+                <div class="chart-head">
+                  <div>
+                    <h2 id="timelineChartTitle" class="chart-title">Fluxo de prazos e entradas por data</h2>
+                    <p id="timelineChartSub" class="chart-sub">Clique em qualquer dia no gráfico para navegar até a data</p>
+                  </div>
+                  <div class="chart-switcher" role="group" aria-label="Tipo de gráfico temporal">
+                    <button type="button" class="chart-switch-btn active" data-timeline-mode="prazos">Prazos por dia</button>
+                    <button type="button" class="chart-switch-btn" data-timeline-mode="entradas">Entradas / Atualizações</button>
+                  </div>
                 </div>
-                <div class="chart-switcher" role="group" aria-label="Tipo de gráfico temporal">
-                  <button type="button" class="chart-switch-btn active" data-timeline-mode="prazos">Prazos por dia</button>
-                  <button type="button" class="chart-switch-btn" data-timeline-mode="entradas">Entradas / Atualizações</button>
+                <div id="chartTimeline" class="timeline-svg-wrap"></div>
+                <div class="chart-legend-inline">
+                  <span><i class="legend-dot" style="background:#1c3f53"></i>Volume no dia</span>
+                  <span><i class="legend-dot" style="background:#93784a"></i>Data consultada</span>
+                  <span><i class="legend-dot" style="background:#b42318"></i>Pendentes sem protocolo</span>
                 </div>
-              </div>
-              <div id="chartTimeline" class="timeline-svg-wrap"></div>
-              <div class="chart-legend-inline">
-                <span><i class="legend-dot" style="background:#1c3f53"></i>Volume no dia</span>
-                <span><i class="legend-dot" style="background:#93784a"></i>Data consultada / Tendência</span>
-                <span><i class="legend-dot" style="background:#b42318"></i>Pendentes sem protocolo</span>
-              </div>
-            </article>
+              </article>
 
-            <!-- Gráfico 2: Responsável com Mais Processos -->
-            <article class="chart-card">
-              <div class="chart-head">
-                <div>
-                  <h2 class="chart-title">Responsável com mais processos</h2>
-                  <p class="chart-sub">Ranking da equipe • clique em um nome para filtrar a lista</p>
+              <!-- Gráfico 2: Responsável com Mais Processos -->
+              <article class="chart-card">
+                <div class="chart-head">
+                  <div>
+                    <h2 class="chart-title">Responsável com mais processos</h2>
+                    <p class="chart-sub">Ranking da equipe • clique em um nome para filtrar a lista</p>
+                  </div>
+                  <span id="topOwnerBadge" class="chart-badge-pill">—</span>
                 </div>
-                <span id="topOwnerBadge" class="chart-badge-pill">—</span>
-              </div>
-              <div id="chartResponsaveis" class="rank-list"></div>
-            </article>
-          </div>
+                <div id="chartResponsaveis" class="rank-list"></div>
+              </article>
+            </div>
 
-          <div class="analytics-row-bottom">
-            <!-- Gráfico 3: Taxa de Protocolo (Donut) -->
-            <article class="chart-card">
-              <div class="chart-head">
-                <div>
-                  <h2 class="chart-title">Status de protocolo</h2>
-                  <p class="chart-sub">Proporção de registros protocolados na carteira</p>
+            <div class="analytics-row-bottom">
+              <!-- Gráfico 3: Taxa de Protocolo (Donut) -->
+              <article class="chart-card">
+                <div class="chart-head">
+                  <div>
+                    <h2 class="chart-title">Status de protocolo</h2>
+                    <p class="chart-sub">Proporção de registros protocolados na carteira</p>
+                  </div>
                 </div>
-              </div>
-              <div id="chartProtocolo" class="donut-layout"></div>
-            </article>
+                <div id="chartProtocolo" class="donut-layout"></div>
+              </article>
 
-            <!-- Gráfico 4: Distribuição por Priorização -->
-            <article class="chart-card">
-              <div class="chart-head">
-                <div>
-                  <h2 class="chart-title">Processos por priorização</h2>
-                  <p class="chart-sub">Clique em um nível para filtrar os processos</p>
+              <!-- Gráfico 4: Distribuição por Priorização -->
+              <article class="chart-card">
+                <div class="chart-head">
+                  <div>
+                    <h2 class="chart-title">Processos por priorização</h2>
+                    <p class="chart-sub">Clique em um nível para filtrar os processos</p>
+                  </div>
                 </div>
-              </div>
-              <div id="chartPrioridades" class="mini-bars"></div>
-            </article>
+                <div id="chartPrioridades" class="mini-bars"></div>
+              </article>
 
-            <!-- Gráfico 5: Volume por Tribunal -->
-            <article class="chart-card">
-              <div class="chart-head">
-                <div>
-                  <h2 class="chart-title">Volume por tribunal</h2>
-                  <p class="chart-sub">Tribunais com maior concentração de prazos</p>
+              <!-- Gráfico 5: Volume por Tribunal -->
+              <article class="chart-card">
+                <div class="chart-head">
+                  <div>
+                    <h2 class="chart-title">Volume por tribunal</h2>
+                    <p class="chart-sub">Tribunais com maior concentração de prazos</p>
+                  </div>
                 </div>
-              </div>
-              <div id="chartTribunais" class="mini-bars"></div>
-            </article>
-          </div>
-        </section>
-
-        <!-- Busca e Filtros -->
-        <section id="docketAnchor" class="control-card" aria-label="Busca e filtros">
-          <div class="docket-section-head">
-            <h2 class="docket-section-title">Carteira de Prazos</h2>
-            <button type="button" id="btnClearFilters" class="btn btn-sm">Limpar filtros</button>
-          </div>
-          <div class="filters-top-row">
-            <div class="field-group">
-              <label for="searchInput">Buscar por processo ou cliente</label>
-              <div class="search-input-wrap">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <input
-                  type="search"
-                  id="searchInput"
-                  placeholder="Ex.: 0004821-67.2025..., 0004821672025 ou nome do cliente"
-                  autocomplete="off"
-                >
-              </div>
+                <div id="chartTribunais" class="mini-bars"></div>
+              </article>
             </div>
-          </div>
-          <div class="filters-grid">
-            <div class="field-group">
-              <label for="filterResponsavel">Responsável</label>
-              <select id="filterResponsavel"><option value="">Todos</option></select>
-            </div>
-            <div class="field-group">
-              <label for="filterTribunal">Tribunal</label>
-              <select id="filterTribunal"><option value="">Todos</option></select>
-            </div>
-            <div class="field-group">
-              <label for="filterPriorizacao">Priorização</label>
-              <select id="filterPriorizacao"><option value="">Todas</option></select>
-            </div>
-            <div class="field-group">
-              <label for="filterTipo">Tipo</label>
-              <select id="filterTipo"><option value="">Todos</option></select>
-            </div>
-            <div class="field-group">
-              <label for="filterProtocolado">Protocolado</label>
-              <select id="filterProtocolado"><option value="">Todos</option></select>
-            </div>
-          </div>
-          <div class="filters-footer">
-            <span>Filtros atuam somente na sua tela e não alteram a visualização dos colegas nem a planilha.</span>
-            <span id="extraMatchesHint" class="hidden"></span>
-          </div>
-        </section>
-
-        <!-- Lista Executiva de Prazos -->
-        <section class="table-card" aria-label="Lista de prazos">
-          <div id="loadingState" class="loading-state">Carregando prazos da planilha...</div>
-          <div id="tableWrapper" class="table-scroll hidden">
-            <table class="agenda-table">
-              <thead>
-                <tr>
-                  <th>Atenção</th>
-                  <th>Data fatal</th>
-                  <th>Data juntada</th>
-                  <th>Processo / Tribunal</th>
-                  <th>Cliente</th>
-                  <th>Responsável</th>
-                  <th>Priorização</th>
-                  <th>Próximos passos</th>
-                  <th>Protocolado</th>
-                  <th>Ação</th>
-                </tr>
-              </thead>
-              <tbody id="agendaTableBody"></tbody>
-            </table>
-          </div>
-          <div id="emptyState" class="empty-state hidden">
-            <h3 id="emptyStateTitle">Nenhum prazo encontrado</h3>
-            <p id="emptyStateDesc">Ajuste a data consultada, os filtros ou alterne para "Toda a agenda".</p>
           </div>
         </section>
       </main>
     </div>
   </div>
 
-  <!-- Modal / Drawer de Visualização Completa e Edição -->
+  <!-- Celular: barra do rodapé com os três destinos e o "Mais" -->
+  <nav class="bottom-nav" aria-label="Destinos">
+    <button type="button" class="bottom-nav-item" data-view="hoje" aria-current="page">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span>Hoje</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-view="agenda">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      <span>Agenda</span>
+    </button>
+    <button type="button" class="bottom-nav-item" data-view="painel">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>Painel</span>
+    </button>
+    <button type="button" class="bottom-nav-item" id="btnMore" aria-expanded="false" aria-controls="sidebarFooter">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      <span>Mais</span>
+    </button>
+  </nav>
+
+  <!-- Painel de filtros -->
+  <dialog id="filterPanel" class="filter-panel" aria-labelledby="filterPanelTitle">
+    <div class="filter-panel-head">
+      <h2 id="filterPanelTitle">Filtros</h2>
+      <button type="button" id="btnCloseFilters" class="btn btn-sm">Fechar</button>
+    </div>
+    <div class="filters-grid">
+      <div class="field-group">
+        <label for="filterResponsavel">Responsável</label>
+        <select id="filterResponsavel"><option value="">Todos</option></select>
+      </div>
+      <div class="field-group">
+        <label for="filterTribunal">Tribunal</label>
+        <select id="filterTribunal"><option value="">Todos</option></select>
+      </div>
+      <div class="field-group">
+        <label for="filterPriorizacao">Priorização</label>
+        <select id="filterPriorizacao"><option value="">Todas</option></select>
+      </div>
+      <div class="field-group">
+        <label for="filterTipo">Tipo</label>
+        <select id="filterTipo"><option value="">Todos</option></select>
+      </div>
+      <div class="field-group">
+        <label for="filterProtocolado">Protocolado</label>
+        <select id="filterProtocolado"><option value="">Todos</option></select>
+      </div>
+    </div>
+    <p class="filters-note">Filtros atuam somente na sua tela e não alteram a visualização dos colegas nem a planilha.</p>
+    <div class="filter-panel-foot">
+      <button type="button" id="btnClearFilters" class="btn btn-sm">Limpar filtros</button>
+    </div>
+  </dialog>
+
+  <!-- Busca rápida (Ctrl+K, Cmd+K, "/" ou o botão Buscar) -->
+  <dialog id="quickSearchDialog" class="quick-search" aria-labelledby="quickSearchTitle">
+    <h2 id="quickSearchTitle" class="visually-hidden">Busca rápida</h2>
+    <div class="qs-field">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="text" id="quickSearchInput" role="combobox" aria-expanded="true" aria-controls="quickSearchList" aria-autocomplete="list" aria-label="Buscar processo ou cliente" placeholder="Buscar processo ou cliente…" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">Esc</kbd>
+    </div>
+    <ul id="quickSearchList" class="qs-list" role="listbox" aria-label="Resultados e atalhos"></ul>
+    <p id="quickSearchStatus" class="qs-status" role="status"></p>
+  </dialog>
+
+  <!-- Gaveta de detalhe e edição: Processo, Datas, Andamento, Observações, Histórico e Detalhes técnicos -->
   <div id="recordModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-drawer">
       <div class="modal-header">
         <div>
-          <h2 id="modalTitle">Processo</h2>
+          <h2 id="modalTitle" tabindex="-1">Processo</h2>
           <div id="modalSubtitle" class="modal-header-sub"></div>
         </div>
         <button type="button" id="btnCloseModal" class="btn btn-sm" aria-label="Fechar">Fechar &times;</button>
@@ -356,98 +328,99 @@
           <span>Seu acesso a esta planilha é <strong>somente leitura</strong>. Você pode consultar todos os campos, mas o salvamento está bloqueado.</span>
         </div>
 
-        <h3 class="section-title">Dados do Registro (Colunas A a P)</h3>
-        <div class="detail-grid">
-          <div class="detail-item">
-            <div class="detail-label">Número do Processo (Col. E)</div>
-            <div class="detail-value mono" id="detProcesso"></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-label">Cliente (Col. F)</div>
-            <div class="detail-value" id="detCliente"></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-label">Tribunal (Col. B)</div>
-            <div class="detail-value" id="detTribunal"></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-label">Tipo (Col. I)</div>
-            <div class="detail-value" id="detTipo"></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-label">Última atualização (Col. J)</div>
-            <div class="detail-value mono" id="detUltimaAtualizacao"></div>
-          </div>
-          <div class="detail-item">
-            <div class="detail-label">Coluna A ("3") / Identificador Estável</div>
-            <div class="detail-value mono" id="detMetaIds"></div>
-          </div>
-        </div>
-
-        <h3 class="section-title">Datas de Prazo e Juntada (preservadas separadamente)</h3>
-        <div class="dates-grid">
-          <div class="detail-item date-box">
-            <div class="detail-label">Fim do Prazo (C)</div>
-            <div class="detail-value mono" id="detFimDoPrazo"></div>
-          </div>
-          <div class="detail-item date-box">
-            <div class="detail-label">Limite juntada (D)</div>
-            <div class="detail-value mono" id="detPrazoLimiteJuntada"></div>
-          </div>
-          <div class="detail-item date-box date-accent">
-            <div class="detail-label">Data fatal (K)</div>
-            <div class="detail-value mono" id="detDataFatal"></div>
-          </div>
-          <div class="detail-item date-box date-accent">
-            <div class="detail-label">Data da juntada (L)</div>
-            <div class="detail-value mono" id="detDataJuntada"></div>
-          </div>
-        </div>
-
-        <h3 class="section-title">Atualização da Controladoria</h3>
+        <!-- Quem edita vê os campos editáveis -->
         <form id="editRecordForm" onsubmit="return false;">
+          <h3 class="section-title">Processo</h3>
           <div class="edit-grid">
             <div class="field-group"><label for="edit_numeroProcesso">Número do processo</label><input type="text" id="edit_numeroProcesso" aria-describedby="cnjHint"><div class="field-hint" id="cnjHint" aria-live="polite"></div></div>
             <div class="field-group"><label for="edit_cliente">Cliente</label><input type="text" id="edit_cliente"></div>
             <div class="field-group"><label for="edit_tribunal">Tribunal</label><input type="text" id="edit_tribunal" list="tribunalSuggestions" placeholder="Escolha um tribunal já cadastrado ou digite outro" autocomplete="off"><datalist id="tribunalSuggestions"></datalist></div>
             <div class="field-group"><label for="edit_tipo">Tipo</label><input type="text" id="edit_tipo" list="tipoSuggestions" placeholder="Ex.: Prazo fatal, Renunciar..." autocomplete="off"><datalist id="tipoSuggestions"></datalist></div>
+            <div class="field-group" role="group" aria-labelledby="detUltimaAtualizacaoLabel">
+              <span id="detUltimaAtualizacaoLabel" class="field-label">Última atualização</span>
+              <div class="field-static" id="detUltimaAtualizacao"></div>
+            </div>
+          </div>
+
+          <h3 class="section-title">Datas</h3>
+          <div class="edit-grid">
             <div class="field-group"><label for="edit_fimDoPrazo">Fim do prazo</label><input type="date" id="edit_fimDoPrazo"></div>
             <div class="field-group"><label for="edit_prazoLimiteJuntada">Limite para juntada</label><input type="date" id="edit_prazoLimiteJuntada"></div>
             <div class="field-group"><label for="edit_dataFatal">Data fatal</label><input type="date" id="edit_dataFatal" aria-describedby="dataFatalHint"><div class="field-hint" id="dataFatalHint" aria-live="polite"></div></div>
             <div class="field-group"><label for="edit_dataJuntada">Data da juntada</label><input type="date" id="edit_dataJuntada"></div>
+          </div>
+
+          <h3 class="section-title">Andamento</h3>
+          <div class="edit-grid">
             <div class="field-group span-2">
-              <label for="editProximosPassos">Próximos passos (Col. G)</label>
+              <label for="editProximosPassos">Próximos passos</label>
               <textarea id="editProximosPassos"></textarea>
             </div>
             <div class="field-group">
-              <label for="editResponsavel">Responsável (Col. O)</label>
+              <label for="editResponsavel">Responsável</label>
               <select id="editResponsavel"></select>
             </div>
             <div class="field-group">
-              <label for="editPriorizacao">Priorização (Col. H)</label>
+              <label for="editPriorizacao">Priorização</label>
               <select id="editPriorizacao"></select>
             </div>
             <div class="field-group">
-              <label for="editProtocolado">Protocolado (Col. N — alteração explícita)</label>
+              <label for="editProtocolado">Protocolado (alteração explícita)</label>
               <select id="editProtocolado"></select>
             </div>
-            <div class="field-group">
-              <label>Situação na data consultada</label>
+            <div class="field-group" role="group" aria-labelledby="detAttentionLabel">
+              <span id="detAttentionLabel" class="field-label">Situação na data consultada</span>
               <div id="detAttentionTags" style="padding-top:6px;"></div>
             </div>
+          </div>
+
+          <h3 class="section-title">Observações</h3>
+          <div class="edit-grid">
             <div class="field-group span-2">
-              <label for="editObservacaoM">Observação da Controladoria (Col. M)</label>
+              <label for="editObservacaoM">Observação da Controladoria</label>
               <textarea id="editObservacaoM"></textarea>
             </div>
             <div class="field-group span-2">
-              <label for="editObservacaoP">Observação do Advogado (Col. P)</label>
+              <label for="editObservacaoP">Observação do Advogado</label>
               <textarea id="editObservacaoP"></textarea>
             </div>
           </div>
         </form>
 
-        <h3 class="section-title">Histórico do processo</h3>
+        <!-- Quem só lê vê os mesmos campos como texto (montado pelo script) -->
+        <div id="recordReadonly" class="record-readonly hidden"></div>
+
+        <h3 class="section-title">Histórico</h3>
         <ul id="recordHistory"></ul>
+
+        <details class="tech-details">
+          <summary>Detalhes técnicos</summary>
+          <div class="tech-details-body">
+            <div class="detail-item">
+              <div class="detail-label">Coluna A e identificador estável</div>
+              <div class="detail-value mono" id="detMetaIds"></div>
+            </div>
+            <dl class="tech-columns" aria-label="Colunas da planilha">
+              <div><dt>A</dt><dd>"3"</dd></div>
+              <div><dt>B</dt><dd>Tribunal</dd></div>
+              <div><dt>C</dt><dd>Fim do prazo</dd></div>
+              <div><dt>D</dt><dd>Limite para juntada</dd></div>
+              <div><dt>E</dt><dd>Número do processo</dd></div>
+              <div><dt>F</dt><dd>Cliente</dd></div>
+              <div><dt>G</dt><dd>Próximos passos</dd></div>
+              <div><dt>H</dt><dd>Priorização</dd></div>
+              <div><dt>I</dt><dd>Tipo</dd></div>
+              <div><dt>J</dt><dd>Última atualização</dd></div>
+              <div><dt>K</dt><dd>Data fatal</dd></div>
+              <div><dt>L</dt><dd>Data da juntada</dd></div>
+              <div><dt>M</dt><dd>Observação da Controladoria</dd></div>
+              <div><dt>N</dt><dd>Protocolado</dd></div>
+              <div><dt>O</dt><dd>Responsável</dd></div>
+              <div><dt>P</dt><dd>Observação do Advogado</dd></div>
+              <div><dt>Q</dt><dd>Identificador estável (ID_CONTROLE_APP)</dd></div>
+            </dl>
+          </div>
+        </details>
 
         <div id="confirmSavePanel" class="confirm-panel hidden">
           <h4>Confirmar gravação na planilha</h4>

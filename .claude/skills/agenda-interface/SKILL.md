@@ -22,17 +22,33 @@ Fora do front-end: `src/*.gs`, `src/appsscript.json`, `local-demo/`, `sample-dat
 
 Estas partes só mudam quando o pedido traz a decisão expressa do usuário (o agente principal escreve "decisão do usuário:" com as palavras dele). Se o pedido só esbarra nelas, devolva como pergunta, mesmo num pedido fechado.
 
-- **Funções de prazo** do `src/AppScript.html`, que implementam a forma de contar ou sinalizar prazos: `easterSundayUtc`, `nationalHolidaysForYear`, `nationalHolidayName`, `isBusinessDayIso`, `businessDaysBetween`, `nonBusinessDayReason`, `renderFatalCountdownHtml`, `classifyForDate`, `sortRecords`, `isProtocoladoSim`, `isProtocoladoNao`, `isCompleteRecord`, `renderAttentionBadgesHtml`, `updateFieldHints` (o aviso de dia não útil no formulário), `priorityClass`, `rowPriorityClass` e as do número CNJ (`isValidCnj`, `formatCnj`, `tribunalFromCnj`, `describeCnj`). Mudar o visual em volta é ajuste técnico; mudar o que elas calculam, a ordem, a cor de estado ou o texto que produzem é decisão do usuário. Os textos estão listados na skill `agenda-textos-ptbr`.
+- **Funções de prazo** do `src/AppScript.html`, que implementam a forma de contar ou sinalizar prazos: `easterSundayUtc`, `nationalHolidaysForYear`, `nationalHolidayName`, `isBusinessDayIso`, `businessDaysBetween`, `nonBusinessDayReason`, `renderFatalCountdownHtml`, `classifyForDate`, `sortRecords`, `isProtocoladoSim`, `isProtocoladoNao`, `isCompleteRecord`, `renderAttentionBadgesHtml`, `updateFieldHints` (o aviso de dia não útil no formulário), `priorityClass`, `rowPriorityClass` e as do número CNJ (`isValidCnj`, `formatCnj`, `tribunalFromCnj`, `describeCnj`). Mudar o visual em volta é ajuste técnico; mudar o que elas calculam, a ordem, a cor de estado ou o texto que produzem é decisão do usuário. Os textos estão listados na skill `agenda-textos-ptbr`. O teste "funções de prazo não mudaram" (`tests/interface.test.js`) compara o texto de cada uma com a impressão digital guardada em `tests/fixtures/protected-front-functions.json` e falha se qualquer uma mudar; a impressão só se regrava com a decisão do usuário.
 - **Paleta, fonte e layout.**
 - **Login, escopos e chamada à API do Pages** (`pages/access.js`, `pages/login.html`), **o build** (`pages/build.js`) e **o service worker** (`pages/sw.js`, inclusive cache e funcionamento sem rede).
 - **Dependência nova** e **endereço externo novo**.
 
+## Estrutura da tela ("pauta do dia", redesenho de 2026-12-07)
+
+Layout escolhido pelo usuário (L1): mudar a estrutura é decisão dele. O desenho está em `docs/superpowers/specs/2026-12-07-redesenho-hub-msv-design.md`.
+
+- **Barra lateral** com os três destinos `[data-view]` (Hoje, Agenda, Painel; `aria-current` no ativo) e o rodapé `#sidebarFooter`: acesso, indicador `consultedLabel` ("Consultado às HH:MM", nunca "Sincronizado"), Gerenciar listas, Inicializar IDs, o lugar reservado do botão "Usuários" do login próprio e o **único** `<div class="topbar-actions">` (onde o build do Pages põe o Sair).
+- **Barra fixa de vidro fosco** `#pageBar`: `#pageTitle`, navegação de data com "Voltar para hoje", os três contadores em anel `[data-counter]` (filtros com `aria-pressed`, descrição em `#counter*Desc`), `#btnQuickSearch` e `#btnRefresh`. Sem `backdrop-filter`, fundo sólido (`@supports`).
+- **Hoje e Agenda** (`#viewList`): `#searchInput` ("Filtrar esta lista"), `#btnFilters` (abre `#filterPanel`), `#newRecord`, `#filterChips`, `#agendaList` com `#loadingState` (esqueleto), `#agendaGroups` (fichas agrupadas por `groupSortedRecords`) e `#emptyState`. A ficha mantém as classes `row-pending` e `row-prio-*` (faixa em `::before` e fundo, com as cores de antes) e abre a gaveta por um `<button>` principal; Protocolado e a edição rápida de próximos passos ficam por cima.
+- **Painel** (`#viewPainel`): os gráficos (skill `agenda-graficos`).
+- **Celular (até 720 px):** `.bottom-nav` com Hoje, Agenda, Painel e `#btnMore`, que mostra o mesmo `#sidebarFooter` reposicionado pelo CSS (nunca duplicar o `topbar-actions`).
+- **Janelas:** `#filterPanel` e `#quickSearchDialog` (`<dialog>`), `#catalogDialog` e a gaveta (`#editRecordForm` para quem edita, `#recordReadonly` para quem só lê). Todas com nome, foco preso, Esc e foco de volta a quem abriu.
+- **Barra de carregamento** `#loadingBar`: acesa pelo `callServer` enquanto houver chamada em andamento (`trackServerCall`).
+- **Funções puras da tela** (testadas em `tests/interface.test.js`): `summarizeDay`, `ringFraction`, `ringDescription`, `groupSortedRecords`, `cascadeDelayMs`, `quickSearch`, `quickCommands`, `consultedLabel`, `formatLongDatePtBr`, `weekdayPtBr`, `procNumberHtml`, `loadedAtHHMM`, `scrollBehaviorFor`, `toastDurationFor`, `protocoladoButtonLabel`. Recebem tudo por parâmetro, sem `state`.
+
 ## Cor e fonte
 
 - Cor nova não se inventa: todo valor de cor vem de um token do `:root` do `src/Styles.html`. Leia o `:root` antes de qualquer mudança visual. Exemplos: `--ink-black` (`#1c3f53`, o navy), `--brand` (`#93784a`, o dourado), `--brand-deep` (dourado para texto sobre fundo claro), `--text-muted`, e as famílias de estado `--danger-*`, `--warn-*`, `--info-*`, `--ok-*`, `--neutral-*`.
-- O código já tem cores escritas por extenso fora do `:root`: no `src/Styles.html` e nos gráficos do `src/AppScript.html`, em atributos de SVG (`fill`, `stroke`, `stop-color`) e estilos em linha, onde `var()` nem sempre funciona. Um literal novo só é aceito se for igual ao valor de um token. O `#a8896a` do gradiente da linha do tempo não é token: é uma exceção que já existe, e mexer nele é decisão do usuário.
+- Paleta A do Hub Mariane S. Volpato (decisão do usuário em 2026-12-07): fundo `--bg-canvas` `#eef1f4`, divisórias `--border` `#dde3e8`, barra lateral `--sidebar-bg` `#15303f` com `--sidebar-text` (branco), `--sidebar-text-2` (`#b9c4cc`), `--sidebar-active` (`#c9b48a`, o filete do item ativo), `--sidebar-hover` e `--sidebar-line`.
+- **Cores de sinalização separadas da marca:** juntada no dia, prioridade Alta e Média, data dos pendentes e as faixas das linhas usam só `--signal-navy` (`#1c3f53`), `--signal-gold` (`#93784a`), `--signal-gold-deep` (`#7d6640`) e `--signal-gold-soft` (`#f8f6f2`). Mudar a cor da marca não pode mexer nelas; mudar um `--signal-*` é mudar a sinalização de prazo (decisão do usuário).
+- Forma: `--radius-card` (12 px: cartões, gaveta, janela, login), `--radius-control` (10 px: botões e campos), `--radius-sm` (8 px: caixas pequenas), `--radius-pill` (999 px: etiquetas e selos). Uma sombra só, `--shadow-float`, para o que flutua (gaveta, janela, avisos, login); cartões sem sombra, com contorno `--border`.
+- O código já tem cores escritas por extenso fora do `:root`: no `src/Styles.html` e nos gráficos do `src/AppScript.html`, em atributos de SVG (`fill`, `stroke`, `stop-color`) e estilos em linha, onde `var()` nem sempre funciona. Um literal novo só é aceito se for igual ao valor de um token. A antiga exceção `#a8896a` (gradiente neon da linha do tempo) saiu com o neon em 2026-12-08; não há cor fora dos tokens.
 - Os comentários de contraste ao lado dos tokens (como "5,46:1 sobre branco") mudam junto com o valor.
-- A fonte é Plus Jakarta Sans, carregada do Google Fonts no `src/Index.html` e usada por `--font-sans`.
+- Fontes (decisão do usuário em 2026-12-07, opção F2), carregadas do Google Fonts no `src/Index.html`: Plus Jakarta Sans (`--font-sans`) no texto e Source Serif 4 (`--font-serif`, pesos 500 e 600) só em títulos (título da página, nome na barra lateral, título da gaveta, da janela "Gerenciar listas", do login e da lista). Títulos de gráfico ficam na Plus Jakarta Sans. Texto base de 14 px; nenhum texto abaixo de 12 px, salvo a tabela antiga até ser substituída pelas fichas.
 - O `theme_color` do `pages/manifest.webmanifest` e a meta `theme-color` do `pages/build.js` são `#111111`, fora dos tokens.
 
 ## Os três transportes
@@ -63,13 +79,14 @@ O `pages/sw.js` só trata navegação e não guarda nada em cache. Sem rede, mos
 
 - Todo dado que vem da planilha entra no HTML por `escapeHtml()` ou por `textContent`. Nunca concatene valor cru em `innerHTML`, nem em atributo.
 - Nada de framework, biblioteca, empacotador ou módulo ES. O JavaScript é um script único incluído na página.
-- Regiões que anunciam mudanças a leitores de tela, já presentes na página: `#demoBanner` (`role="status"`), `#globalAlert` (`role="alert"`), `#catalogStatus` (`role="status"`), `#cnjHint`, `#dataFatalHint` e `#toastContainer` (`aria-live="polite"`) e, no Pages, `#loginMessage` (`role="status"`, em `pages/login.html`). Atualização assíncrona nova reaproveita esse padrão, com a região presente na página antes de receber texto.
+- Regiões que anunciam mudanças a leitores de tela, já presentes na página: `#demoBanner` (`role="status"`), `#globalAlert` (`role="alert"`), `#catalogStatus` (`role="status"`), `#cnjHint`, `#dataFatalHint`, `#referenceDateDisplay` e `#toastContainer` (`aria-live="polite"`), `#quickSearchStatus` (`role="status"`) e, no Pages, `#loginMessage` (`role="status"`, em `pages/login.html`). Atualização assíncrona nova reaproveita esse padrão, com a região presente na página antes de receber texto.
 
 ## Movimento
 
 - O JavaScript tem `prefersReducedMotion()`, e `animateNumber()` já o respeita. Toda animação nova em JavaScript consulta essa função.
-- O CSS tem um `@media (prefers-reduced-motion: reduce)` que hoje cobre só `.modal-drawer`. Animação nova em CSS ganha regra nesse bloco, ou é escrita dentro de `@media (prefers-reduced-motion: no-preference)`.
-- O próprio CSS registra a decisão "animação só onde comunica estado" (VIS-03).
+- O CSS tem um `@media (prefers-reduced-motion: reduce)` com uma regra para `*, *::before, *::after` que zera duração e atraso de animação e de transição, deixa uma volta só e tira a rolagem suave. Ela cobre toda animação nova em CSS; mesmo assim, nada de `infinite` (WCAG 2.2.2) e só `transform`, `opacity` e `stroke-dashoffset` animados.
+- Rolagem programada usa `{ behavior: scrollBehaviorFor(prefersReducedMotion()) }`, nunca `'smooth'` fixo.
+- A antiga nota VIS-03 ("animação só onde comunica estado") foi substituída pela decisão do usuário de 2026-12-07: "quero animações também, nada estático nem quadrado dmais. quero um ar de tecnológico também." O movimento aprovado (fichas em sequência, contadores em anel, barra de carregamento, troca de página, busca rápida) está no desenho `docs/superpowers/specs/2026-12-07-redesenho-hub-msv-design.md`, seção "Movimento".
 
 ## Larguras
 

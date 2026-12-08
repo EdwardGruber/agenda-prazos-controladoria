@@ -53,7 +53,10 @@
       loadedAt: ''
     },
     referenceDateIso: '',
-    scope: 'attention', // 'attention' | 'all'
+    view: 'hoje', // 'hoje' (pauta da data) | 'agenda' (carteira inteira) | 'painel' (gráficos)
+    scope: 'attention', // 'attention' | 'all' (segue a view: Hoje = attention, Agenda = all)
+    counterFilter: null, // null | 'pending' | 'fatal' | 'juntada' (contador em anel pressionado)
+    animateListNext: true, // entrada das fichas e contagem: só na carga, na troca de data e na troca de página
     filters: {
       search: '',
       responsavel: '',
@@ -66,9 +69,8 @@
     selectedRecord: null,
     isSaving: false,
     pendingDiffs: [],
-    showAnalytics: true,
     timelineMode: 'prazos', // 'prazos' | 'entradas'
-    prevKpis: { pending: 0, fatal: 0, juntada: 0, visible: 0, protoPct: 0 },
+    prevKpis: { pending: 0, fatal: 0, juntada: 0, protoPct: 0 },
     hasAnimatedInitial: false,
     animateChartsNext: true,
     lastCreatedId: null,
@@ -77,7 +79,46 @@
 
   /* -------------------- Adaptador de Transporte (GAS vs Demo Local) -------------------- */
 
+  // Barra de carregamento no topo: fica ativa enquanto houver chamada ao servidor em andamento.
+  var serverCallsInFlight = 0;
+
+  function trackServerCall(delta) {
+    serverCallsInFlight = Math.max(0, serverCallsInFlight + delta);
+    var bar = document.getElementById('loadingBar');
+    if (!bar) return;
+    if (serverCallsInFlight > 0) {
+      if (!bar.classList.contains('is-active')) {
+        bar.classList.remove('is-done');
+        void bar.offsetWidth; // recomeça do zero
+        bar.classList.add('is-active');
+      }
+      return;
+    }
+    bar.classList.remove('is-active');
+    bar.classList.add('is-done');
+    setTimeout(function () {
+      if (serverCallsInFlight === 0) bar.classList.remove('is-done');
+    }, 600);
+  }
+
   function callServer(methodName, payload) {
+    trackServerCall(1);
+    var call;
+    try {
+      call = sendToServer(methodName, payload);
+    } catch (err) {
+      call = Promise.reject(err);
+    }
+    return call.then(function (result) {
+      trackServerCall(-1);
+      return result;
+    }, function (err) {
+      trackServerCall(-1);
+      throw err;
+    });
+  }
+
+  function sendToServer(methodName, payload) {
     if (window.agendaPages) return window.agendaPages.call(methodName, payload);
     return new Promise(function (resolve, reject) {
       if (window.google && window.google.script && window.google.script.run) {
@@ -144,6 +185,11 @@
 
   function isProtocoladoSim(val) {
     return normalizeText(val) === 'sim';
+  }
+
+  /** Nome do botão Protocolado da lista: "Protocolado: " e o texto que o botão mostra (Sim ou Não). */
+  function protocoladoButtonLabel(value) {
+    return 'Protocolado: ' + (isProtocoladoSim(value) ? 'Sim' : 'Não');
   }
 
   /* -------------------- Dias úteis (feriados nacionais) -------------------- */
@@ -411,6 +457,129 @@
     });
   }
 
+  /* -------------------- Pauta do dia: contagens, anéis, grupos e busca rápida -------------------- */
+  // Funções puras do redesenho: recebem tudo por parâmetro (sem state), para os testes as extraírem pelo nome.
+  // Nenhuma delas muda a forma de contar ou sinalizar prazos: usam classifyForDate, sortRecords e matchesSearch.
+
+  /** Contagens da pauta da data: pendentes de conferência, fatais e juntadas no dia, e o total de prazos na pauta. */
+  function summarizeDay(records, refIso) {
+    var summary = { pending: 0, fatal: 0, juntada: 0, total: 0 };
+    for (var i = 0; i < records.length; i++) {
+      var cls = classifyForDate(records[i], refIso);
+      if (cls.isPendingReview) summary.pending++;
+      if (cls.isFatalOnDate) summary.fatal++;
+      if (cls.isJuntadaOnDate) summary.juntada++;
+      if (cls.inAttentionView) summary.total++;
+    }
+    return summary;
+  }
+
+  /** Preenchimento do anel: a parte da pauta do dia (contagem do grupo sobre o total), de 0 a 1; 0 com pauta vazia. */
+  function ringFraction(count, total) {
+    if (!total) return 0;
+    return Math.max(0, Math.min(1, count / total));
+  }
+
+  /** Nome acessível do contador em anel, com a proporção: "2 pendentes de conferência, de 6 prazos na pauta". */
+  function ringDescription(kind, count, total) {
+    var words = {
+      pending: ['pendente de conferência', 'pendentes de conferência'],
+      fatal: ['fatal no dia', 'fatais no dia'],
+      juntada: ['juntada no dia', 'juntadas no dia']
+    }[kind];
+    if (!words) return '';
+    return count + ' ' + words[count === 1 ? 0 : 1] + ', de ' + total + ' ' + (total === 1 ? 'prazo' : 'prazos') + ' na pauta';
+  }
+
+  /**
+   * Grupos da lista já ordenada pelo sortRecords. Abre um grupo novo onde o peso muda, com o mesmo peso
+   * do sortRecords (pendente 1, fatal 2, juntada 3, demais 4): fatal e juntada no mesmo dia fica em "Fatal no dia".
+   * Grupo sem prazo não aparece.
+   */
+  function groupSortedRecords(sorted, refIso) {
+    var titles = {
+      pending: 'Pendentes de conferência',
+      fatal: 'Fatal no dia',
+      juntada: 'Juntada no dia',
+      others: 'Demais prazos'
+    };
+    var groups = [];
+    var current = null;
+    for (var i = 0; i < sorted.length; i++) {
+      var cls = classifyForDate(sorted[i], refIso);
+      var key = cls.isPendingReview ? 'pending' : (cls.isFatalOnDate ? 'fatal' : (cls.isJuntadaOnDate ? 'juntada' : 'others'));
+      if (!current || current.key !== key) {
+        current = { key: key, title: titles[key], records: [] };
+        groups.push(current);
+      }
+      current.records.push(sorted[i]);
+    }
+    return groups;
+  }
+
+  /** Atraso da entrada em sequência das fichas: 50 ms entre uma e outra, só nas 12 primeiras (null nas demais). */
+  function cascadeDelayMs(index) {
+    return index < 12 ? index * 50 : null;
+  }
+
+  /** Busca rápida na carteira já ordenada: até `limit` resultados, na ordem recebida, e o total encontrado. */
+  function quickSearch(sorted, query, limit) {
+    if (!query || !String(query).trim()) return { results: [], total: 0 };
+    var found = sorted.filter(function (rec) { return matchesSearch(rec, query); });
+    return { results: found.slice(0, limit), total: found.length };
+  }
+
+  /** Atalhos da busca rápida. "Novo prazo" só para quem edita. */
+  function quickCommands(canEdit) {
+    var commands = [
+      { id: 'hoje', label: 'Ir para Hoje' },
+      { id: 'agenda', label: 'Ir para Agenda' },
+      { id: 'painel', label: 'Ir para Painel' }
+    ];
+    if (canEdit) commands.push({ id: 'novo', label: 'Novo prazo' });
+    commands.push({ id: 'atualizar', label: 'Atualizar' });
+    return commands;
+  }
+
+  /** Indicador da consulta à planilha. Não diz "sincronizado": o app não recarrega sozinho. */
+  function consultedLabel(status, hhmm) {
+    if (status === 'loading') return 'Consultando…';
+    if (status === 'ok') return 'Consultado às ' + hhmm;
+    if (status === 'error') return 'Falha ao consultar';
+    return '';
+  }
+
+  /** Data por extenso do título de Hoje: "Segunda-feira, 7 de dezembro" (com o ano só quando não é o de hoje). */
+  function formatLongDatePtBr(iso, todayIso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return '';
+    var p = iso.split('-').map(Number);
+    var weekdays = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+    var months = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    var weekday = weekdays[new Date(Date.UTC(p[0], p[1] - 1, p[2], 12, 0, 0)).getUTCDay()];
+    var text = weekday + ', ' + p[2] + ' de ' + months[p[1] - 1];
+    return String(todayIso || '').slice(0, 4) === String(p[0]) ? text : text + ' de ' + p[0];
+  }
+
+  /** Dia da semana em minúsculas ("segunda-feira") de uma data ISO, ou '' se a data não for válida. */
+  function weekdayPtBr(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return '';
+    var p = iso.split('-').map(Number);
+    return ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'][
+      new Date(Date.UTC(p[0], p[1] - 1, p[2], 12, 0, 0)).getUTCDay()];
+  }
+
+  /** Número do processo inteiro (escapado), que só quebra linha depois dos pontos e do traço. */
+  function procNumberHtml(value) {
+    return escapeHtml(value).replace(/([.\-])/g, '$1<wbr>');
+  }
+
+  /** "HH:MM" da hora da última carga ("07/12/2026 15:05" vira "15:05"), ou '' se não houver hora. */
+  function loadedAtHHMM(text) {
+    var m = String(text || '').match(/(\d{1,2}):(\d{2})/);
+    if (!m) return '';
+    return (m[1].length === 1 ? '0' + m[1] : m[1]) + ':' + m[2];
+  }
+
   /* -------------------- Referências DOM -------------------- */
 
   var els = {
@@ -419,8 +588,6 @@
     btnDemoReorder: document.getElementById('btnDemoReorder'),
     btnDemoSimulateColleague: document.getElementById('btnDemoSimulateColleague'),
     btnDemoReset: document.getElementById('btnDemoReset'),
-    metaSheetInfo: document.getElementById('metaSheetInfo'),
-    metaTimezoneInfo: document.getElementById('metaTimezoneInfo'),
     metaSyncInfo: document.getElementById('metaSyncInfo'),
     userAccessBadge: document.getElementById('userAccessBadge'),
     btnInitIds: document.getElementById('btnInitIds'),
@@ -431,15 +598,29 @@
     btnPrevDay: document.getElementById('btnPrevDay'),
     btnToday: document.getElementById('btnToday'),
     btnNextDay: document.getElementById('btnNextDay'),
-    tabAttention: document.getElementById('tabAttention'),
-    tabAll: document.getElementById('tabAll'),
-    countTabAttention: document.getElementById('countTabAttention'),
-    countTabAll: document.getElementById('countTabAll'),
+    pageBar: document.getElementById('pageBar'),
+    pageTitle: document.getElementById('pageTitle'),
+    viewList: document.getElementById('viewList'),
+    viewPainel: document.getElementById('viewPainel'),
     kpiPending: document.getElementById('kpiPending'),
     kpiFatal: document.getElementById('kpiFatal'),
     kpiJuntada: document.getElementById('kpiJuntada'),
-    kpiVisible: document.getElementById('kpiVisible'),
-    kpiVisibleSub: document.getElementById('kpiVisibleSub'),
+    counterButtons: document.querySelectorAll('[data-counter]'),
+    btnQuickSearch: document.getElementById('btnQuickSearch'),
+    quickSearchKbd: document.getElementById('quickSearchKbd'),
+    quickSearchDialog: document.getElementById('quickSearchDialog'),
+    quickSearchInput: document.getElementById('quickSearchInput'),
+    quickSearchList: document.getElementById('quickSearchList'),
+    quickSearchStatus: document.getElementById('quickSearchStatus'),
+    btnFilters: document.getElementById('btnFilters'),
+    filterCount: document.getElementById('filterCount'),
+    filterChips: document.getElementById('filterChips'),
+    filterPanel: document.getElementById('filterPanel'),
+    btnCloseFilters: document.getElementById('btnCloseFilters'),
+    btnMore: document.getElementById('btnMore'),
+    sidebarFooter: document.getElementById('sidebarFooter'),
+    bottomNav: document.querySelector('.bottom-nav'),
+    consultedIndicator: document.getElementById('consultedIndicator'),
     searchInput: document.getElementById('searchInput'),
     filterResponsavel: document.getElementById('filterResponsavel'),
     filterTribunal: document.getElementById('filterTribunal'),
@@ -449,8 +630,7 @@
     btnClearFilters: document.getElementById('btnClearFilters'),
     extraMatchesHint: document.getElementById('extraMatchesHint'),
     loadingState: document.getElementById('loadingState'),
-    tableWrapper: document.getElementById('tableWrapper'),
-    agendaTableBody: document.getElementById('agendaTableBody'),
+    agendaGroups: document.getElementById('agendaGroups'),
     emptyState: document.getElementById('emptyState'),
     emptyStateTitle: document.getElementById('emptyStateTitle'),
     emptyStateDesc: document.getElementById('emptyStateDesc'),
@@ -464,20 +644,13 @@
     conflictDetails: document.getElementById('conflictDetails'),
     btnReloadAfterConflict: document.getElementById('btnReloadAfterConflict'),
     viewerNotice: document.getElementById('viewerNotice'),
-    detProcesso: document.getElementById('detProcesso'),
-    detCliente: document.getElementById('detCliente'),
-    detTribunal: document.getElementById('detTribunal'),
-    detTipo: document.getElementById('detTipo'),
+    editForm: document.getElementById('editRecordForm'),
+    recordReadonly: document.getElementById('recordReadonly'),
     detUltimaAtualizacao: document.getElementById('detUltimaAtualizacao'),
     detMetaIds: document.getElementById('detMetaIds'),
-    detFimDoPrazo: document.getElementById('detFimDoPrazo'),
-    detPrazoLimiteJuntada: document.getElementById('detPrazoLimiteJuntada'),
-    detDataFatal: document.getElementById('detDataFatal'),
-    detDataJuntada: document.getElementById('detDataJuntada'),
     detAttentionTags: document.getElementById('detAttentionTags'),
     editProximosPassos: document.getElementById('editProximosPassos'),
     editResponsavel: document.getElementById('editResponsavel'),
-    responsavelDatalist: document.getElementById('responsavelDatalist'),
     editPriorizacao: document.getElementById('editPriorizacao'),
     editProtocolado: document.getElementById('editProtocolado'),
     editObservacaoM: document.getElementById('editObservacaoM'),
@@ -490,12 +663,8 @@
     btnReviewSave: document.getElementById('btnReviewSave'),
     modalFooterStatus: document.getElementById('modalFooterStatus'),
     toastContainer: document.getElementById('toastContainer'),
-    navDashboard: document.getElementById('navDashboard'),
-    navAttention: document.getElementById('navAttention'),
-    navAll: document.getElementById('navAll'),
     navCountAttention: document.getElementById('navCountAttention'),
     navCountAll: document.getElementById('navCountAll'),
-    btnToggleAnalytics: document.getElementById('btnToggleAnalytics'),
     analyticsSection: document.getElementById('analyticsSection'),
     timelineChartTitle: document.getElementById('timelineChartTitle'),
     timelineChartSub: document.getElementById('timelineChartSub'),
@@ -505,13 +674,19 @@
     chartProtocolo: document.getElementById('chartProtocolo'),
     chartPrioridades: document.getElementById('chartPrioridades'),
     chartTribunais: document.getElementById('chartTribunais'),
-    docketAnchor: document.getElementById('docketAnchor'),
-    heroSparkline: document.getElementById('heroSparkline'),
     tribunalSuggestions: document.getElementById('tribunalSuggestions'),
-    tipoSuggestions: document.getElementById('tipoSuggestions')
+    tipoSuggestions: document.getElementById('tipoSuggestions'),
+    appShell: document.querySelector('.app-shell'),
+    agendaList: document.getElementById('agendaList')
   };
 
   /* -------------------- Feedback Visual -------------------- */
+
+  /** Quanto tempo o aviso fica na tela, em ms. 0 = fica até a pessoa fechar (aviso de erro, WCAG 2.2.1). */
+  function toastDurationFor(type, durationMs) {
+    if (type === 'danger') return 0;
+    return durationMs || 3600;
+  }
 
   function showToast(message, type, durationMs) {
     var kind = type || 'info';
@@ -525,16 +700,27 @@
       }
     }
 
+    var ms = toastDurationFor(kind, durationMs || (isRoutine ? 1800 : undefined));
     var div = document.createElement('div');
     div.className = 'toast ' + kind;
-    div.textContent = message;
     div.title = 'Clique para fechar';
+    var text = document.createElement('span');
+    text.textContent = message;
+    div.appendChild(text);
+    if (ms === 0) {
+      div.classList.add('is-sticky');
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'toast-close';
+      closeBtn.textContent = 'Fechar';
+      div.appendChild(closeBtn);
+    }
     div.addEventListener('click', function () {
       if (div.parentNode) div.parentNode.removeChild(div);
     });
     els.toastContainer.appendChild(div);
+    if (ms === 0) return;
 
-    var ms = durationMs || (isRoutine ? 1800 : 3600);
     setTimeout(function () {
       div.classList.add('is-leaving');
       setTimeout(function () {
@@ -617,11 +803,8 @@
       els.demoBanner.classList.add('hidden');
     }
 
-    els.metaSheetInfo.textContent =
-      'Planilha: ' + (state.meta.spreadsheetName || 'Não informada') +
-      ' • Aba: ' + (state.meta.sheetName || '-');
-    els.metaTimezoneInfo.textContent = 'Fuso: ' + (state.meta.timezone || 'America/Sao_Paulo');
-    els.metaSyncInfo.textContent = state.meta.loadedAt ? 'Consultado em ' + state.meta.loadedAt : '';
+    // Sem nome de planilha, aba ou fuso na tela (decisão do usuário: tirar a linguagem de planilha).
+    // A hora da consulta fica no indicador (setConsulted).
 
     els.userAccessBadge.className = 'access-badge ' + (state.userAccess.canEdit ? 'editor' : 'viewer');
     els.userAccessBadge.textContent =
@@ -660,6 +843,11 @@
     return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
+  /** Rolagem programada: instantânea com "reduzir movimento" ligado, suave nos demais casos. */
+  function scrollBehaviorFor(reduced) {
+    return reduced ? 'auto' : 'smooth';
+  }
+
   function animateNumber(el, target, fromVal, suffix, durationMs) {
     if (!el) return;
     var sfx = suffix || '';
@@ -691,126 +879,140 @@
     return '';
   }
 
-  function buildSmoothBezierPath(points) {
-    if (!points || points.length === 0) return '';
-    if (points.length < 3) {
-      return points.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('');
-    }
-    var d = 'M' + points[0][0].toFixed(1) + ' ' + points[0][1].toFixed(1);
-    for (var i = 0; i < points.length - 1; i++) {
-      var p0 = points[i - 1] || points[i];
-      var p1 = points[i];
-      var p2 = points[i + 1];
-      var p3 = points[i + 2] || p2;
-      var c1x = p1[0] + (p2[0] - p0[0]) / 6;
-      var c1y = p1[1] + (p2[1] - p0[1]) / 6;
-      var c2x = p2[0] - (p3[0] - p1[0]) / 6;
-      var c2y = p2[1] - (p3[1] - p1[1]) / 6;
-      d += 'C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
-    }
-    return d;
+  /* -------------------- Destinos, contadores em anel e filtros ativos -------------------- */
+
+  var FILTER_LABELS = {
+    responsavel: 'Responsável',
+    tribunal: 'Tribunal',
+    priorizacao: 'Priorização',
+    tipo: 'Tipo',
+    protocolado: 'Protocolado'
+  };
+
+  /** O prazo entra no filtro do contador em anel pressionado (pendentes, fatais ou juntadas no dia)? */
+  function matchesCounterFilter(rec, refIso) {
+    if (!state.counterFilter) return true;
+    var cls = classifyForDate(rec, refIso);
+    if (state.counterFilter === 'pending') return cls.isPendingReview;
+    if (state.counterFilter === 'fatal') return cls.isFatalOnDate;
+    return cls.isJuntadaOnDate;
   }
 
-  function renderAgenda() {
-    var refIso = state.referenceDateIso || state.meta.todayIso;
-    els.referenceDateDisplay.textContent = formatDateHeaderPtBr(refIso);
-    els.referenceDateInput.value = refIso;
-
-    var attentionAll = [];
-    var pendingCount = 0;
-    var fatalCount = 0;
-    var juntadaCount = 0;
-
-    for (var i = 0; i < state.records.length; i++) {
-      var rec = state.records[i];
-      var cls = classifyForDate(rec, refIso);
-      if (cls.isPendingReview) pendingCount++;
-      if (cls.isFatalOnDate) fatalCount++;
-      if (cls.isJuntadaOnDate) juntadaCount++;
-      if (cls.inAttentionView) attentionAll.push(rec);
-    }
-
-    var shouldAnimateNumbers = !state.hasAnimatedInitial || state.animateChartsNext;
-    var fromPending = !state.hasAnimatedInitial ? 0 : state.prevKpis.pending;
-    var fromFatal = !state.hasAnimatedInitial ? 0 : state.prevKpis.fatal;
-    var fromJuntada = !state.hasAnimatedInitial ? 0 : state.prevKpis.juntada;
-
-    if (shouldAnimateNumbers) {
-      animateNumber(els.kpiPending, pendingCount, fromPending, '', 680);
-      animateNumber(els.kpiFatal, fatalCount, fromFatal, '', 680);
-      animateNumber(els.kpiJuntada, juntadaCount, fromJuntada, '', 680);
-    } else {
-      els.kpiPending.textContent = String(pendingCount);
-      els.kpiFatal.textContent = String(fatalCount);
-      els.kpiJuntada.textContent = String(juntadaCount);
-    }
-    state.prevKpis.pending = pendingCount;
-    state.prevKpis.fatal = fatalCount;
-    state.prevKpis.juntada = juntadaCount;
-
-    els.countTabAttention.textContent = String(attentionAll.length);
-    els.countTabAll.textContent = String(state.records.length);
-    if (els.navCountAttention) els.navCountAttention.textContent = String(attentionAll.length);
-    if (els.navCountAll) els.navCountAll.textContent = String(state.records.length);
-
-    els.tabAttention.classList.toggle('active', state.scope === 'attention');
-    els.tabAttention.setAttribute('aria-selected', String(state.scope === 'attention'));
-    els.tabAll.classList.toggle('active', state.scope === 'all');
-    els.tabAll.setAttribute('aria-selected', String(state.scope === 'all'));
-
-    if (els.navDashboard) {
-      els.navDashboard.classList.toggle('active', state.showAnalytics);
-      els.navAttention.classList.toggle('active', !state.showAnalytics && state.scope === 'attention');
-      els.navAll.classList.toggle('active', !state.showAnalytics && state.scope === 'all');
-    }
-    if (els.analyticsSection) {
-      els.analyticsSection.classList.toggle('hidden', !state.showAnalytics);
-    }
-    if (els.btnToggleAnalytics) {
-      els.btnToggleAnalytics.textContent = state.showAnalytics ? 'Ocultar gráficos' : 'Mostrar gráficos';
-    }
-
-    var baseList = state.scope === 'attention' ? attentionAll : state.records;
-    var visible = sortRecords(baseList.filter(matchesFilters), refIso);
-
-    var fromVisible = !state.hasAnimatedInitial ? 0 : state.prevKpis.visible;
-    if (shouldAnimateNumbers) {
-      animateNumber(els.kpiVisible, visible.length, fromVisible, '', 680);
-    } else {
-      els.kpiVisible.textContent = String(visible.length);
-    }
-    state.prevKpis.visible = visible.length;
-
-    renderAnalytics(refIso, shouldAnimateNumbers);
-    state.animateChartsNext = false;
-
-    els.kpiVisibleSub.textContent = state.scope === 'attention'
-      ? 'Na visão de atenção do dia (com seus filtros)'
-      : 'Em toda a agenda (com seus filtros)';
-
-    // Avisa se há correspondências extras fora da visão diária quando o usuário pesquisa/filtra
-    var hasActiveFilter = Boolean(
+  function hasActiveFilters() {
+    return Boolean(
       state.filters.search.trim() ||
       state.filters.responsavel ||
       state.filters.tribunal ||
       state.filters.priorizacao ||
       state.filters.tipo ||
-      state.filters.protocolado
+      state.filters.protocolado ||
+      state.counterFilter
     );
+  }
 
-    if (state.scope === 'attention' && hasActiveFilter) {
-      var totalAllMatches = state.records.filter(matchesFilters).length;
+  /** Título da página, destino ativo (aria-current) e qual parte da tela aparece. */
+  function renderView(refIso) {
+    var view = state.view;
+    ['hoje', 'agenda', 'painel'].forEach(function (name) {
+      els.appShell.classList.toggle('view-' + name, view === name);
+    });
+    els.pageTitle.textContent = view === 'hoje'
+      ? (formatLongDatePtBr(refIso, state.meta.todayIso) || 'Hoje')
+      : (view === 'agenda' ? 'Agenda de prazos' : 'Painel');
+    document.querySelectorAll('[data-view]').forEach(function (btn) {
+      var active = btn.getAttribute('data-view') === view;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    els.viewList.classList.toggle('hidden', view === 'painel');
+    els.viewPainel.classList.toggle('hidden', view !== 'painel');
+  }
+
+  /** Contadores em anel: número, parte da pauta do dia no anel e nome com a proporção. */
+  function renderCounters(day, animate) {
+    var counts = { pending: day.pending, fatal: day.fatal, juntada: day.juntada };
+    var words = { pending: ['pendente', 'pendentes'], fatal: ['fatal', 'fatais'], juntada: ['juntada', 'juntadas'] };
+    var targets = { pending: els.kpiPending, fatal: els.kpiFatal, juntada: els.kpiJuntada };
+    Array.prototype.forEach.call(els.counterButtons, function (btn) {
+      var kind = btn.getAttribute('data-counter');
+      var count = counts[kind];
+      var from = !state.hasAnimatedInitial ? 0 : state.prevKpis[kind];
+      if (animate) animateNumber(targets[kind], count, from, '', 700);
+      else targets[kind].textContent = String(count);
+      btn.querySelector('.ring-word').textContent = words[kind][count === 1 ? 0 : 1];
+      btn.querySelector('.ring-fill').style.strokeDashoffset = String(100 - ringFraction(count, day.total) * 100);
+      btn.setAttribute('aria-label', ringDescription(kind, count, day.total));
+      btn.setAttribute('aria-pressed', String(state.counterFilter === kind));
+      state.prevKpis[kind] = count;
+    });
+  }
+
+  /** Filtros ativos como etiquetas removíveis e a contagem no botão Filtros. */
+  function renderFilterChips() {
+    var keys = Object.keys(FILTER_LABELS).filter(function (key) { return Boolean(state.filters[key]); });
+    els.filterCount.textContent = keys.length ? ' (' + keys.length + ')' : '';
+    els.filterChips.innerHTML = keys.map(function (key) {
+      var text = FILTER_LABELS[key] + ': ' + state.filters[key];
+      return '<button type="button" class="filter-chip" data-remove-filter="' + key + '" aria-label="' + escapeHtml(text + ', remover filtro') + '">' +
+        escapeHtml(text) + '<span class="filter-chip-x" aria-hidden="true">&times;</span></button>';
+    }).join('');
+  }
+
+  function renderAgenda() {
+    var refIso = state.referenceDateIso || state.meta.todayIso;
+    var dateLine = formatDateHeaderPtBr(refIso);
+    if (els.referenceDateDisplay.textContent !== dateLine) els.referenceDateDisplay.textContent = dateLine;
+    els.referenceDateInput.value = refIso;
+    els.btnToday.classList.toggle('hidden', !state.meta.todayIso || refIso === state.meta.todayIso);
+
+    var day = summarizeDay(state.records, refIso);
+    var attentionAll = state.records.filter(function (rec) {
+      return classifyForDate(rec, refIso).inAttentionView;
+    });
+
+    // Entrada das fichas e contagem dos números: só na carga, na troca de data e na troca de página
+    // (nunca a cada tecla do filtro); a contagem também acompanha uma gravação (animateChartsNext).
+    var animateList = !state.hasAnimatedInitial || state.animateListNext;
+    var shouldAnimateNumbers = animateList || state.animateChartsNext;
+
+    renderView(refIso);
+    renderCounters(day, shouldAnimateNumbers);
+    if (els.navCountAttention) els.navCountAttention.textContent = String(day.total);
+    if (els.navCountAll) els.navCountAll.textContent = String(state.records.length);
+    renderFilterChips();
+
+    if (state.view === 'painel') {
+      renderAnalytics(refIso, shouldAnimateNumbers);
+      state.animateChartsNext = false;
+      state.animateListNext = false;
+      if (state.records.length > 0) state.hasAnimatedInitial = true;
+      return;
+    }
+    state.animateChartsNext = false;
+    state.animateListNext = false;
+
+    var baseList = state.view === 'hoje' ? attentionAll : state.records;
+    var visible = sortRecords(baseList.filter(function (rec) {
+      return matchesFilters(rec) && matchesCounterFilter(rec, refIso);
+    }), refIso);
+    var hasActiveFilter = hasActiveFilters();
+
+    // Em Hoje, avisa quando a busca ou os filtros acham prazos fora da pauta deste dia
+    if (state.view === 'hoje' && hasActiveFilter) {
+      var totalAllMatches = state.records.filter(function (rec) {
+        return matchesFilters(rec) && matchesCounterFilter(rec, refIso);
+      }).length;
       var extraCount = totalAllMatches - visible.length;
       if (extraCount > 0) {
         els.extraMatchesHint.classList.remove('hidden');
         els.extraMatchesHint.innerHTML =
-          'Há <strong>' + extraCount + '</strong> outro(s) registro(s) fora da visão deste dia. ' +
-          '<button type="button" class="btn-link" id="btnSwitchToAllHint">Ver em Toda a agenda</button>';
+          'Há <strong>' + extraCount + '</strong> outro(s) registro(s) fora da pauta deste dia. ' +
+          '<button type="button" class="btn-link" id="btnSwitchToAllHint">Ver na Agenda</button>';
         var switchBtn = document.getElementById('btnSwitchToAllHint');
         if (switchBtn) {
           switchBtn.addEventListener('click', function () {
-            state.scope = 'all';
-            renderAgenda();
+            setView('agenda', { focusTitle: true });
           });
         }
       } else {
@@ -822,29 +1024,55 @@
 
     els.loadingState.classList.add('hidden');
 
+    // Se o foco estava num controle da lista, ele volta ao controle equivalente da mesma linha
+    // depois de redesenhar (por exemplo, quando a carga silenciosa termina depois de salvar);
+    // se a linha saiu da lista, à própria lista, e não ao começo da página.
+    var focusedFicha = els.agendaGroups.contains(document.activeElement)
+      ? document.activeElement.closest('li[data-record-key]')
+      : null;
+    var focusBack = focusedFicha
+      ? { key: focusedFicha.getAttribute('data-record-key'), selector: listControlSelector(document.activeElement) }
+      : null;
+
     if (visible.length === 0) {
-      els.tableWrapper.classList.add('hidden');
+      els.agendaGroups.classList.add('hidden');
+      els.agendaGroups.innerHTML = '';
       els.emptyState.classList.remove('hidden');
-      els.emptyStateTitle.textContent = hasActiveFilter
-        ? 'Nenhum registro corresponde aos filtros aplicados'
-        : 'Nenhum prazo em atenção para esta data';
-      els.emptyStateDesc.textContent = hasActiveFilter
-        ? 'Limpe os filtros ou alterne para "Toda a agenda" para consultar outros dias.'
-        : 'Navegue para outra data ou clique em "Toda a agenda" para consultar todos os registros.';
+      if (hasActiveFilter) {
+        els.emptyStateTitle.textContent = 'Nenhum registro corresponde aos filtros aplicados';
+        els.emptyStateDesc.textContent = state.view === 'hoje'
+          ? 'Limpe os filtros ou abra a Agenda para consultar outros dias.'
+          : 'Limpe os filtros para consultar toda a carteira.';
+      } else if (state.view === 'hoje') {
+        els.emptyStateTitle.textContent = 'Nenhum prazo em atenção para esta data';
+        els.emptyStateDesc.textContent = 'Navegue para outra data ou abra a Agenda para consultar todos os registros.';
+      } else {
+        els.emptyStateTitle.textContent = 'Nenhum prazo encontrado';
+        els.emptyStateDesc.textContent = 'A planilha ainda não tem prazos cadastrados.';
+      }
+      if (focusBack) els.agendaList.focus({ preventScroll: true });
+      if (state.records.length > 0) state.hasAnimatedInitial = true;
       return;
     }
 
     els.emptyState.classList.add('hidden');
-    els.tableWrapper.classList.remove('hidden');
+    els.agendaGroups.classList.remove('hidden');
 
     var nowMs = Date.now();
-    var doRowCascade = !state.hasAnimatedInitial;
-    var rowsHtml = visible.map(function (rec, rowIdx) {
+    var reduceMotion = prefersReducedMotion();
+    var doRowCascade = animateList && !reduceMotion;
+    var pendingNote = (document.getElementById('counterPendingDesc') || {}).textContent || '';
+    var rowIdx = 0;
+
+    // Uma ficha por prazo, na ordem do sortRecords, agrupada onde o peso muda (groupSortedRecords).
+    function fichaHtml(rec) {
+      var index = rowIdx++;
       var cls = classifyForDate(rec, refIso);
       var key = recordKey(rec);
       var fatalDisplay = (rec.dataFatal && rec.dataFatal.display) || '';
       var juntadaDisplay = (rec.dataJuntada && rec.dataJuntada.display) || '';
 
+      // As mesmas classes e cores das duas colunas de data da tabela antiga
       var fatalClass = 'col-date';
       if (!fatalDisplay) fatalClass += ' is-empty';
       else if (cls.isFatalOnDate) fatalClass += ' is-today';
@@ -854,82 +1082,108 @@
       if (!juntadaDisplay) juntadaClass += ' is-empty';
       else if (cls.isJuntadaOnDate) juntadaClass += ' is-juntada-today';
 
-      var protClass = isProtocoladoSim(rec.protocolado)
-        ? 'prot-sim'
-        : (isProtocoladoNao(rec.protocolado) ? 'prot-nao' : 'badge-neutral');
-
-      var actionLabel = state.userAccess.canEdit ? 'Abrir / Editar' : 'Consultar';
       var isJustCreated = Boolean(state.lastCreatedId && rec.id === state.lastCreatedId && nowMs < state.lastCreatedUntil);
 
-      var rowClasses = [];
+      var rowClasses = ['ficha'];
       if (cls.isPendingReview) rowClasses.push('row-pending');
       var prioRowCls = rowPriorityClass(rec.priorizacao);
       if (prioRowCls) rowClasses.push(prioRowCls);
-      if (isJustCreated) rowClasses.push('row-just-created');
-      else if (doRowCascade && rowIdx < 16) rowClasses.push('row-animate-in');
-
-      var rowStyle = doRowCascade && !isJustCreated && rowIdx < 16
-        ? ' style="--row-delay:' + (rowIdx * 36) + 'ms"'
-        : '';
+      var delay = null;
+      if (isJustCreated) {
+        // O selo "Novo" aparece sempre; o destaque animado, só sem "reduzir movimento".
+        if (!reduceMotion) rowClasses.push('row-just-created');
+      } else if (doRowCascade) {
+        delay = cascadeDelayMs(index);
+        if (delay !== null) rowClasses.push('row-animate-in');
+      }
+      var rowStyle = delay !== null ? ' style="--row-delay:' + delay + 'ms"' : '';
 
       var attentionHtml = renderAttentionBadgesHtml(cls, rec);
       if (isJustCreated) {
         attentionHtml = attentionHtml.replace('<div class="badge-stack">', '<div class="badge-stack"><span class="badge badge-novo-proc">Novo</span>');
       }
 
+      var procParts = [];
+      if (rec.numeroProcesso) procParts.push('<span class="proc-number">' + procNumberHtml(rec.numeroProcesso) + '</span>');
+      procParts.push(escapeHtml(rec.tribunal || 'Tribunal não informado'));
+      if (rec.tipo) procParts.push(escapeHtml(rec.tipo));
+      var procId = 'ficha-' + index + '-proc';
+
+      var stepsHtml = state.userAccess.canEdit
+        ? '<div class="ficha-steps"><div class="passos-preview" title="' + escapeHtml(rec.proximosPassos || '') + '">' +
+            '<button type="button" data-steps class="steps-edit">' + escapeHtml(rec.proximosPassos || 'Escrever próximos passos') + '</button></div></div>'
+        : (rec.proximosPassos
+          ? '<div class="ficha-steps"><div class="passos-preview" title="' + escapeHtml(rec.proximosPassos) + '">' + escapeHtml(rec.proximosPassos) + '</div></div>'
+          : '');
+
       return (
-        '<tr data-record-key="' + escapeHtml(key) + '" class="' + rowClasses.join(' ') + '"' + rowStyle + '>' +
-          '<td>' + attentionHtml + '</td>' +
-          '<td class="' + fatalClass + '">' + escapeHtml(fatalDisplay) + renderFatalCountdownHtml(rec, refIso) + '</td>' +
-          '<td class="' + juntadaClass + '">' + escapeHtml(juntadaDisplay) + '</td>' +
-          '<td class="col-processo">' +
-            '<div class="proc-num">' + escapeHtml(rec.numeroProcesso || '') + '</div>' +
-            '<div class="proc-sub">' +
-              escapeHtml(rec.tribunal || 'Tribunal não informado') +
-              (rec.tipo ? ' • ' + escapeHtml(rec.tipo) : '') +
-            '</div>' +
+        '<li class="' + rowClasses.join(' ') + '" data-record-key="' + escapeHtml(key) + '"' + rowStyle + '>' +
+          '<div class="ficha-date">' +
+            '<span class="ficha-date-label">Data fatal</span>' +
+            '<span class="' + fatalClass + '">' + escapeHtml(fatalDisplay) + '</span>' +
+            (rec.dataFatal && rec.dataFatal.iso ? '<span class="ficha-weekday">' + weekdayPtBr(rec.dataFatal.iso) + '</span>' : '') +
+            renderFatalCountdownHtml(rec, refIso) +
+          '</div>' +
+          '<div class="ficha-main">' +
+            '<button type="button" class="ficha-open" data-open-key="' + escapeHtml(key) + '" aria-describedby="' + procId + '">' +
+              escapeHtml(rec.cliente || 'Cliente não informado') +
+            '</button>' +
+            '<div class="ficha-proc" id="' + procId + '">' + procParts.join(' · ') + '</div>' +
             (describeCnj(rec.numeroProcesso).status === 'invalid'
               ? '<span class="badge badge-pending" title="O número tem 20 dígitos, mas o dígito verificador do CNJ não confere. Pode haver erro de digitação.">Confira o nº CNJ</span>'
               : '') +
-          '</td>' +
-          '<td class="col-cliente">' + escapeHtml(rec.cliente || '') + '</td>' +
-          '<td class="col-resp">' +
-            (rec.responsavel
-              ? '<div class="resp-cell"><span class="resp-avatar-sm">' + escapeHtml(getInitials(rec.responsavel)) + '</span><span>' + escapeHtml(rec.responsavel) + '</span></div>'
-              : '<span style="color:var(--text-muted)">—</span>') +
-          '</td>' +
-          '<td>' +
-            (rec.priorizacao
-              ? '<span class="badge ' + priorityClass(rec.priorizacao) + '">' + escapeHtml(rec.priorizacao) + '</span>'
+            (juntadaDisplay
+              ? '<div class="ficha-juntada">Data da juntada: <span class="' + juntadaClass + '">' + escapeHtml(juntadaDisplay) + '</span></div>'
               : '') +
-          '</td>' +
-          '<td class="col-passos"><div class="passos-preview" title="' + escapeHtml(rec.proximosPassos || '') + '">' +
-            (state.userAccess.canEdit ? '<button type="button" data-steps class="steps-edit">' + escapeHtml(rec.proximosPassos || 'Escrever próximos passos') + '</button>' : escapeHtml(rec.proximosPassos || '')) +
-          '</div></td>' +
-          '<td class="col-protocolo">' +
-            (function () {
+            stepsHtml +
+            '<div class="ficha-meta">' +
+              (rec.responsavel
+                ? '<span class="resp-cell"><span class="resp-avatar-sm" aria-hidden="true">' + escapeHtml(getInitials(rec.responsavel)) + '</span><span>' + escapeHtml(rec.responsavel) + '</span></span>'
+                : '<span class="resp-cell" style="color:var(--text-muted)">Sem responsável</span>') +
+              (rec.priorizacao
+                ? '<span class="visually-hidden">Priorização:</span><span class="badge ' + priorityClass(rec.priorizacao) + '">' + escapeHtml(rec.priorizacao) + '</span>'
+                : '') +
+              (function () {
               var isSim = isProtocoladoSim(rec.protocolado);
               var labelTxt = isSim ? 'Sim' : 'Não';
               var nextTxt = isSim ? 'Não' : 'Sim';
               var checkSvg = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
               if (state.userAccess.canEdit) {
-                return '<button type="button" class="proto-check ' + (isSim ? 'is-sim' : 'is-nao') + '" data-toggle-protocolado="' + nextTxt + '" aria-pressed="' + (isSim ? 'true' : 'false') + '" title="Clique para alternar Protocolado para ' + nextTxt + '">' +
+                return '<button type="button" class="proto-check ' + (isSim ? 'is-sim' : 'is-nao') + '" data-toggle-protocolado="' + nextTxt + '" aria-label="' + escapeHtml(protocoladoButtonLabel(rec.protocolado)) + '" aria-pressed="' + (isSim ? 'true' : 'false') + '" title="Clique para alternar Protocolado para ' + nextTxt + '">' +
                   '<span class="proto-check-box">' + checkSvg + '</span>' +
                   '<span>' + labelTxt + '</span>' +
                 '</button>';
               }
               return '<span class="proto-check is-readonly ' + (isSim ? 'is-sim' : 'is-nao') + '" title="Protocolado: ' + labelTxt + ' (somente leitura)">' +
                 '<span class="proto-check-box">' + checkSvg + '</span>' +
-                '<span>' + labelTxt + '</span>' +
+                '<span><span class="visually-hidden">Protocolado: </span>' + labelTxt + '</span>' +
               '</span>';
             })() +
-          '</td>' +
-          '<td><button type="button" class="btn btn-sm" data-open-key="' + escapeHtml(key) + '">' + actionLabel + '</button></td>' +
-        '</tr>'
+            '</div>' +
+          '</div>' +
+          '<div class="ficha-badges">' + attentionHtml + '</div>' +
+        '</li>'
+      );
+    }
+
+    els.agendaGroups.innerHTML = groupSortedRecords(visible, refIso).map(function (group) {
+      var titleId = 'grupo-' + group.key;
+      return (
+        '<section class="agenda-group" aria-labelledby="' + titleId + '">' +
+          '<div class="agenda-group-head">' +
+            '<h2 class="group-title" id="' + titleId + '">' + escapeHtml(group.title) +
+              ' <span class="group-count">(' + group.records.length + ')</span></h2>' +
+            // O aviso dos pendentes, sem mudar uma letra, sob o título do grupo
+            (group.key === 'pending' ? '<p class="group-note">' + escapeHtml(pendingNote) + '</p>' : '') +
+          '</div>' +
+          '<ul class="ficha-list">' + group.records.map(fichaHtml).join('') + '</ul>' +
+        '</section>'
       );
     }).join('');
 
-    els.agendaTableBody.innerHTML = rowsHtml;
+    if (focusBack) {
+      (findListControl(focusBack.key, focusBack.selector) || els.agendaList).focus({ preventScroll: true });
+    }
     if (state.records.length > 0) {
       state.hasAnimatedInitial = true;
     }
@@ -955,46 +1209,11 @@
     return iso.slice(8, 10) + '/' + iso.slice(5, 7);
   }
 
-  function renderHeroSparkline(buckets, animate) {
-    if (!els.heroSparkline) return;
-    if (!buckets || buckets.length < 2) {
-      els.heroSparkline.innerHTML = '';
-      return;
-    }
-    var w = 220;
-    var h = 96;
-    var maxV = Math.max.apply(null, buckets.map(function (b) { return b.total; }).concat([1]));
-    var pts = buckets.map(function (b, i) {
-      var x = 8 + (i * (w - 18)) / Math.max(1, buckets.length - 1);
-      var y = 14 + ((maxV - b.total) * (h - 28)) / maxV;
-      return [x, y];
-    });
-    var dLine = buildSmoothBezierPath(pts);
-    var dArea = dLine + ' L' + pts[pts.length - 1][0].toFixed(1) + ' ' + h + ' L' + pts[0][0].toFixed(1) + ' ' + h + ' Z';
-    var refIdx = buckets.findIndex(function (b) { return b.isRef; });
-    if (refIdx < 0) refIdx = pts.length - 1;
-    var refPt = pts[refIdx];
-    var anim = animate && !prefersReducedMotion();
-
-    els.heroSparkline.innerHTML =
-      '<svg viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true">' +
-        '<defs>' +
-          '<linearGradient id="heroSparkGrad" x1="0" y1="0" x2="0" y2="1">' +
-            '<stop offset="0%" stop-color="#93784a" stop-opacity="0.34" />' +
-            '<stop offset="100%" stop-color="#93784a" stop-opacity="0" />' +
-          '</linearGradient>' +
-          '<filter id="heroSparkGlow" filterUnits="userSpaceOnUse" x="-16" y="-16" width="' + (w + 32) + '" height="' + (h + 32) + '">' +
-            '<feGaussianBlur in="SourceGraphic" stdDeviation="3" result="b" />' +
-            '<feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>' +
-          '</filter>' +
-        '</defs>' +
-        '<path' + (anim ? ' class="neon-surge" style="--surge-delay:0.45s"' : '') + ' d="' + dArea + '" fill="url(#heroSparkGrad)" />' +
-        '<path' + (anim ? ' class="neon-draw"' : '') + ' pathLength="1" d="' + dLine + '" fill="none" stroke="#93784a" stroke-width="2.1" stroke-linecap="round" />' +
-        '<g class="neon-beacon' + (anim ? ' neon-surge' : '') + '" style="--surge-delay:0.85s">' +
-          '<circle class="neon-halo" cx="' + refPt[0].toFixed(1) + '" cy="' + refPt[1].toFixed(1) + '" r="8" fill="#93784a" opacity="0.35" />' +
-          '<circle cx="' + refPt[0].toFixed(1) + '" cy="' + refPt[1].toFixed(1) + '" r="3.6" fill="#ffffff" stroke="#93784a" stroke-width="1.5" />' +
-        '</g>' +
-      '</svg>';
+  /** Nome acessível do gráfico de fluxo: o que ele mostra e o período (sem enfeite). */
+  function timelineChartLabel(mode, firstLabel, lastLabel) {
+    var periodo = firstLabel === lastLabel ? 'em ' + firstLabel : 'de ' + firstLabel + ' a ' + lastLabel;
+    if (mode === 'entradas') return 'Entradas e atualizações por data, ' + periodo;
+    return 'Prazos por dia, ' + periodo + ', com a data consultada destacada';
   }
 
   function renderTimelineChart(records, refIso, animate) {
@@ -1022,7 +1241,6 @@
         }
         buckets.push({ iso: dayIso, label: formatShortBr(dayIso), total: total, pending: pending, isRef: dayIso === refIso });
       }
-      renderHeroSparkline(buckets, doAnim);
     } else {
       if (els.timelineChartTitle) els.timelineChartTitle.textContent = 'Entrada e movimentação de processos por data';
       if (els.timelineChartSub) els.timelineChartSub.textContent = 'Volume de entradas (histórico de criação) e atualizações registradas na agenda';
@@ -1067,18 +1285,13 @@
       gridLines += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (svgW - padR) + '" y2="' + gy.toFixed(1) + '" stroke="' + (g === 3 ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.06)') + '"' + (g < 3 ? ' stroke-dasharray="2 5"' : '') + ' stroke-width="1" />';
     }
 
-    var linePts = [];
     var barsSvg = '';
-    var refPt = null;
 
     for (var b = 0; b < buckets.length; b++) {
       var item = buckets[b];
       var cx = padL + step * b + step / 2;
       var h = item.total > 0 ? Math.max(10, (item.total / maxVal) * plotH) : 2;
       var y = baseY - h;
-      var lineY = baseY - (item.total / maxVal) * plotH;
-      linePts.push([cx, lineY]);
-      if (item.isRef) refPt = [cx, lineY];
 
       var bx = cx - barW / 2;
       var rTop = Math.min(5, barW / 2, h);
@@ -1089,74 +1302,36 @@
         ' Q' + (bx + barW).toFixed(1) + ' ' + y.toFixed(1) + ' ' + (bx + barW).toFixed(1) + ' ' + (y + rTop).toFixed(1) +
         ' V' + baseY.toFixed(1) + ' Z';
 
-      var barFill = item.isRef ? 'url(#neonBarChampagne)' : (item.total > 0 ? 'url(#neonBarIvory)' : '#eceef0');
-      var barFilter = item.isRef ? ' filter="url(#neonGlowSoft)"' : '';
+      // Cores sólidas de token: dourado (--brand) na data consultada, azul (--navy) nos dias com prazo, cinza (--bg-muted) no dia vazio
+      var barFill = item.isRef ? '#93784a' : (item.total > 0 ? '#1c3f53' : '#eceef0');
       var labelColor = item.isRef ? '#7d6640' : '#646c75';
       var labelWeight = item.isRef ? '700' : '500';
       var pendingH = item.pending > 0 ? Math.min(h, Math.max(4, (item.pending / maxVal) * plotH)) : 0;
       var animAttr = doAnim ? ' class="timeline-bar timeline-bar-anim" style="--bar-delay:' + (b * 45) + 'ms"' : ' class="timeline-bar"';
+      // Nome do dia (aria-label) e dica do mouse (<title>) com o mesmo texto, que começa pela data visível
+      var dayName = item.label + ': ' + item.total + ' processo(s), ' + item.pending + ' não protocolado(s)' + (item.isRef ? ' (data consultada)' : '');
 
       barsSvg +=
-        '<g class="timeline-bar-group" data-chart-date="' + escapeHtml(item.iso) + '">' +
-          '<title>' + escapeHtml(item.label + ': ' + item.total + ' processo(s), ' + item.pending + ' não protocolado(s)') + '</title>' +
+        '<g class="timeline-bar-group" data-chart-date="' + escapeHtml(item.iso) + '" tabindex="0" role="button" aria-label="' + escapeHtml(dayName) + '">' +
+          '<title>' + escapeHtml(dayName) + '</title>' +
+          '<rect class="timeline-focus" x="' + (cx - step / 2 + 2).toFixed(1) + '" y="4" width="' + Math.max(step - 4, 1).toFixed(1) + '" height="' + (svgH - 8) + '" rx="6" />' +
           (item.isRef ? '<line x1="' + cx.toFixed(1) + '" y1="' + padT + '" x2="' + cx.toFixed(1) + '" y2="' + baseY.toFixed(1) + '" stroke="rgba(147,120,74,0.45)" stroke-dasharray="3 3" stroke-width="1" />' : '') +
-          '<path d="' + barPath + '" fill="' + barFill + '"' + barFilter + animAttr + ' />' +
+          '<path d="' + barPath + '" fill="' + barFill + '"' + animAttr + ' />' +
           (pendingH > 0 && item.total > 0 && !item.isRef
-            ? '<rect x="' + bx.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.min(4, pendingH).toFixed(1) + '" rx="2" fill="#b42318"' + (doAnim ? ' class="neon-surge" style="--surge-delay:' + (260 + b * 45) + 'ms"' : '') + ' />'
+            ? '<rect x="' + bx.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.min(4, pendingH).toFixed(1) + '" rx="2" fill="#b42318"' + (doAnim ? ' class="chart-fade" style="--fade-delay:' + (260 + b * 45) + 'ms"' : '') + ' />'
             : '') +
           (item.total > 0
-            ? '<text x="' + cx.toFixed(1) + '" y="' + (y - 9).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="' + (item.isRef ? '#7d6640' : '#1c3f53') + '"' + (doAnim ? ' class="neon-surge" style="--surge-delay:' + (220 + b * 45) + 'ms"' : '') + '>' + item.total + '</text>'
+            ? '<text x="' + cx.toFixed(1) + '" y="' + (y - 9).toFixed(1) + '" text-anchor="middle" font-size="12" font-weight="700" font-family="var(--font-mono)" fill="' + (item.isRef ? '#7d6640' : '#1c3f53') + '"' + (doAnim ? ' class="chart-fade" style="--fade-delay:' + (220 + b * 45) + 'ms"' : '') + '>' + item.total + '</text>'
             : '') +
-          '<text x="' + cx.toFixed(1) + '" y="' + (svgH - 10) + '" text-anchor="middle" font-size="10.5" font-weight="' + labelWeight + '" font-family="var(--font-mono)" fill="' + labelColor + '">' + escapeHtml(item.label) + '</text>' +
+          '<text x="' + cx.toFixed(1) + '" y="' + (svgH - 10) + '" text-anchor="middle" font-size="12" font-weight="' + labelWeight + '" font-family="var(--font-mono)" fill="' + labelColor + '">' + escapeHtml(item.label) + '</text>' +
         '</g>';
     }
 
-    var curveSvg = '';
-    if (linePts.length > 1) {
-      var smoothD = buildSmoothBezierPath(linePts);
-      var areaD = smoothD + ' L' + linePts[linePts.length - 1][0].toFixed(1) + ' ' + baseY.toFixed(1) + ' L' + linePts[0][0].toFixed(1) + ' ' + baseY.toFixed(1) + ' Z';
-      curveSvg =
-        '<path' + (doAnim ? ' class="neon-surge" style="--surge-delay:0.35s"' : '') + ' d="' + areaD + '" fill="url(#champagneNeonArea)" />' +
-        '<path' + (doAnim ? ' class="neon-draw"' : '') + ' pathLength="1" d="' + smoothD + '" fill="none" stroke="#93784a" stroke-width="2.3" stroke-linecap="round" />';
-    }
-
-    var beaconSvg = refPt
-      ? '<g class="neon-beacon' + (doAnim ? ' neon-surge' : '') + '" style="--surge-delay:0.75s">' +
-          '<circle class="neon-halo" cx="' + refPt[0].toFixed(1) + '" cy="' + refPt[1].toFixed(1) + '" r="10" fill="#93784a" opacity="0.45" />' +
-          '<circle cx="' + refPt[0].toFixed(1) + '" cy="' + refPt[1].toFixed(1) + '" r="4.5" fill="#ffffff" stroke="#93784a" stroke-width="2" />' +
-        '</g>'
-      : '';
-
-    var defsSvg =
-      '<defs>' +
-        '<linearGradient id="neonBarChampagne" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0%" stop-color="#a8896a" stop-opacity="1" />' +
-          '<stop offset="65%" stop-color="#93784a" stop-opacity="0.88" />' +
-          '<stop offset="100%" stop-color="#93784a" stop-opacity="0.22" />' +
-        '</linearGradient>' +
-        '<linearGradient id="neonBarIvory" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0%" stop-color="#2a5670" stop-opacity="0.95" />' +
-          '<stop offset="100%" stop-color="#1c3f53" stop-opacity="0.35" />' +
-        '</linearGradient>' +
-        '<linearGradient id="champagneNeonArea" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0%" stop-color="#93784a" stop-opacity="0.26" />' +
-          '<stop offset="100%" stop-color="#93784a" stop-opacity="0" />' +
-        '</linearGradient>' +
-        '<filter id="neonGlowLine" filterUnits="userSpaceOnUse" x="-20" y="-20" width="' + (svgW + 40) + '" height="' + (svgH + 40) + '">' +
-          '<feGaussianBlur in="SourceGraphic" stdDeviation="3.4" result="b" />' +
-          '<feComponentTransfer in="b" result="c"><feFuncA type="linear" slope="0.9" /></feComponentTransfer>' +
-          '<feMerge><feMergeNode in="c" /><feMergeNode in="SourceGraphic" /></feMerge>' +
-        '</filter>' +
-        '<filter id="neonGlowSoft" filterUnits="userSpaceOnUse" x="-20" y="-20" width="' + (svgW + 40) + '" height="' + (svgH + 40) + '">' +
-          '<feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b" />' +
-          '<feComponentTransfer in="b" result="c"><feFuncA type="linear" slope="0.6" /></feComponentTransfer>' +
-          '<feMerge><feMergeNode in="c" /><feMergeNode in="SourceGraphic" /></feMerge>' +
-        '</filter>' +
-      '</defs>';
-
+    // role="group" (e não "img"): o desenho tem dias focáveis, que o papel "img" esconderia do leitor de tela
+    var chartName = timelineChartLabel(mode, buckets[0].label, buckets[buckets.length - 1].label);
     els.chartTimeline.innerHTML =
-      '<svg class="timeline-svg" viewBox="0 0 ' + svgW + ' ' + svgH + '" role="img" aria-label="Gráfico neon de volume por data">' +
-        defsSvg + gridLines + curveSvg + barsSvg + beaconSvg +
+      '<svg class="timeline-svg" viewBox="0 0 ' + svgW + ' ' + svgH + '" role="group" aria-label="' + escapeHtml(chartName) + '">' +
+        gridLines + barsSvg +
       '</svg>';
   }
 
@@ -1183,7 +1358,7 @@
 
     var top = ranked[0];
     if (els.topOwnerBadge) {
-      els.topOwnerBadge.textContent = 'Líder: ' + top.name + ' (' + top.total + ')';
+      els.topOwnerBadge.textContent = 'Mais prazos: ' + top.name + ' (' + top.total + ')';
     }
 
     var maxTotal = Math.max(top.total, 1);
@@ -1199,7 +1374,7 @@
               '<span class="rank-ordinal">' + rankNum + '</span>' +
               '<span class="avatar-chip' + (idx === 0 ? ' top-leader' : '') + '">' + escapeHtml(getInitials(item.name)) + '</span>' +
               '<span class="rank-name">' + escapeHtml(item.name) + '</span>' +
-              (idx === 0 ? '<span class="rank-crown">Maior carga</span>' : '') +
+              (idx === 0 ? '<span class="rank-crown">Mais prazos</span>' : '') +
             '</div>' +
             '<span class="rank-counts">' + item.total + '<small>(' + item.pending + ' pend.)</small></span>' +
           '</div>' +
@@ -1232,14 +1407,7 @@
 
     els.chartProtocolo.innerHTML =
       '<div class="donut-wrap">' +
-        '<svg class="' + (doAnim ? 'donut-svg-anim' : '') + '" width="138" height="138" viewBox="0 0 138 138">' +
-          '<defs>' +
-            '<filter id="donutNeonGlow" x="-20%" y="-20%" width="140%" height="140%">' +
-              '<feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b" />' +
-              '<feComponentTransfer in="b" result="c"><feFuncA type="linear" slope="0.55" /></feComponentTransfer>' +
-              '<feMerge><feMergeNode in="c" /><feMergeNode in="SourceGraphic" /></feMerge>' +
-            '</filter>' +
-          '</defs>' +
+        '<svg aria-hidden="true" class="' + (doAnim ? 'donut-svg-anim' : '') + '" width="138" height="138" viewBox="0 0 138 138">' +
           '<circle cx="69" cy="69" r="' + r + '" fill="none" stroke="#eceef0" stroke-width="14" />' +
           '<circle cx="69" cy="69" r="' + r + '" fill="none" stroke="#93784a" stroke-width="14" stroke-dasharray="' + dashNao.toFixed(1) + ' ' + circ.toFixed(1) + '" stroke-dashoffset="' + (-dashSim).toFixed(1) + '" transform="rotate(-90 69 69)" />' +
           '<circle cx="69" cy="69" r="' + r + '" fill="none" stroke="#1c3f53" stroke-width="14" stroke-dasharray="' + dashSim.toFixed(1) + ' ' + circ.toFixed(1) + '" transform="rotate(-90 69 69)" />' +
@@ -1259,7 +1427,7 @@
           '<span class="legend-btn-val">' + nao + '</span>' +
         '</button>' +
         (outros > 0
-          ? '<div style="font-size:11.5px; color:var(--text-muted); padding:0 4px;">Sem marcação: <strong>' + outros + '</strong></div>'
+          ? '<div style="font-size:12px; color:var(--text-muted); padding:0 4px;">Sem marcação: <strong>' + outros + '</strong></div>'
           : '') +
       '</div>';
 
@@ -1331,7 +1499,7 @@
   }
 
   function renderAnalytics(refIso, animate) {
-    if (!state.showAnalytics) return;
+    if (state.view !== 'painel') return;
     // Linhas incompletas ficam na agenda (com aviso), mas não entram nos gráficos.
     var chartRecords = state.records.filter(isCompleteRecord);
     renderTimelineChart(chartRecords, refIso, animate);
@@ -1356,7 +1524,117 @@
     selectEl.value = currentVal || '';
   }
 
-  function openRecordModal(key) {
+  /* -------------------- Foco da gaveta de detalhe (WCAG 2.4.3) -------------------- */
+  // Com a gaveta aberta, o fundo fica inert, Tab e Shift+Tab circulam dentro dela e Esc a fecha.
+  // Ao fechar, o foco volta ao controle que a abriu; se a lista foi redesenhada nesse meio tempo,
+  // ao controle equivalente na linha do mesmo registro e, se a linha saiu da lista, à própria lista.
+  var drawerFocus = { opener: null, key: null, selector: '[data-open-key]' };
+
+  /** Qual controle da ficha corresponde ao elemento: Protocolado, Próximos passos ou o link principal. */
+  function listControlSelector(el) {
+    if (el && el.closest && el.closest('[data-toggle-protocolado]')) return '[data-toggle-protocolado]';
+    if (el && el.closest && el.closest('.ficha-steps')) return '[data-steps]';
+    return '[data-open-key]';
+  }
+
+  function findListControl(key, selector) {
+    if (key === null || key === undefined) return null;
+    var ficha = els.agendaGroups.querySelector('li[data-record-key="' + CSS.escape(String(key)) + '"]');
+    if (!ficha) return null;
+    return ficha.querySelector(selector) || ficha.querySelector('[data-open-key]');
+  }
+
+  function canReceiveFocus(el) {
+    return Boolean(el && el.isConnected && !el.disabled && !el.closest('[inert]') && el.getClientRects().length > 0);
+  }
+
+  function setDrawerBackgroundInert(on) {
+    [els.demoBanner, els.appShell, els.bottomNav].forEach(function (el) {
+      if (el) el.toggleAttribute('inert', on);
+    });
+  }
+
+  function drawerFocusables() {
+    var nodes = els.modalBackdrop.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])');
+    return Array.prototype.filter.call(nodes, function (el) {
+      return !el.disabled && el.getClientRects().length > 0;
+    });
+  }
+
+  function keepTabInsideDrawer(e) {
+    var items = drawerFocusables();
+    var active = document.activeElement;
+    var inside = active !== els.modalBackdrop && els.modalBackdrop.contains(active);
+    if (items.length === 0) {
+      e.preventDefault();
+      els.modalTitle.focus();
+      return;
+    }
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (e.shiftKey) {
+      if (!inside || active === first || active === els.modalTitle) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!inside || active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function restoreDrawerFocus() {
+    var target = canReceiveFocus(drawerFocus.opener)
+      ? drawerFocus.opener
+      : findListControl(drawerFocus.key, drawerFocus.selector);
+    if (!canReceiveFocus(target)) target = canReceiveFocus(els.agendaList) ? els.agendaList : els.pageTitle;
+    drawerFocus.opener = null;
+    drawerFocus.key = null;
+    if (target && target.isConnected) target.focus();
+  }
+
+  /** Os campos da gaveta como texto, para quem só lê: Processo, Datas, Andamento e Observações. */
+  function renderReadonlyRecordHtml(rec, cls) {
+    function field(label, value, wide) {
+      var text = String(value || '').trim();
+      return '<div' + (wide ? ' class="span-2"' : '') + '><dt>' + escapeHtml(label) + '</dt>' +
+        '<dd' + (text ? '' : ' class="is-empty"') + '>' + (text ? escapeHtml(text) : 'Não informado') + '</dd></div>';
+    }
+    function section(title, fields) {
+      return '<h3 class="section-title">' + escapeHtml(title) + '</h3><dl class="readonly-grid">' + fields.join('') + '</dl>';
+    }
+    function display(date) {
+      return (date && date.display) || '';
+    }
+    return (
+      section('Processo', [
+        field('Número do processo', rec.numeroProcesso),
+        field('Cliente', rec.cliente),
+        field('Tribunal', rec.tribunal),
+        field('Tipo', rec.tipo),
+        field('Última atualização', rec.ultimaAtualizacao)
+      ]) +
+      section('Datas', [
+        field('Fim do prazo', display(rec.fimDoPrazo)),
+        field('Limite para juntada', display(rec.prazoLimiteJuntada)),
+        field('Data fatal', display(rec.dataFatal)),
+        field('Data da juntada', display(rec.dataJuntada))
+      ]) +
+      section('Andamento', [
+        field('Próximos passos', rec.proximosPassos, true),
+        field('Responsável', rec.responsavel),
+        field('Priorização', rec.priorizacao),
+        field('Protocolado', rec.protocolado),
+        '<div><dt>Situação na data consultada</dt><dd>' + renderAttentionBadgesHtml(cls, rec) + '</dd></div>'
+      ]) +
+      section('Observações', [
+        field('Observação da Controladoria', rec.observacaoM, true),
+        field('Observação do Advogado', rec.observacaoP, true)
+      ])
+    );
+  }
+
+  function openRecordModal(key, opener) {
     var rec = null;
     for (var i = 0; i < state.records.length; i++) {
       if (recordKey(state.records[i]) === key) {
@@ -1366,6 +1644,17 @@
     }
     if (key === null && state.userAccess.canEdit && state.extended) rec = { creating: true, draftId: 'PRZ-' + crypto.randomUUID() };
     if (!rec) return;
+
+    // Reaberta com a gaveta já aberta (depois de salvar ou de recarregar no conflito): mantém quem a abriu.
+    var wasClosed = els.modalBackdrop.classList.contains('hidden');
+    if (wasClosed) {
+      var from = opener || document.activeElement;
+      drawerFocus.opener = from && from !== document.body ? from : null;
+      drawerFocus.key = key;
+      drawerFocus.selector = listControlSelector(from);
+    } else if (drawerFocus.key !== null) {
+      drawerFocus.key = key;
+    }
 
     state.selectedRecordKey = key;
     state.selectedRecord = rec;
@@ -1377,18 +1666,8 @@
     els.modalTitle.textContent = rec.creating ? 'Novo processo' : rec.numeroProcesso || 'Registro sem número de processo';
     els.modalSubtitle.textContent = (rec.cliente || 'Cliente não informado') + ' • ' + (rec.tribunal || 'Tribunal não informado');
 
-    els.detProcesso.textContent = rec.numeroProcesso || '';
-    els.detCliente.textContent = rec.cliente || '';
-    els.detTribunal.textContent = rec.tribunal || '';
-    els.detTipo.textContent = rec.tipo || '';
-    els.detUltimaAtualizacao.textContent = rec.ultimaAtualizacao || '';
+    els.detUltimaAtualizacao.textContent = rec.ultimaAtualizacao || (rec.creating ? 'Será preenchida ao salvar' : '');
     els.detMetaIds.textContent = 'Col. A: "' + (rec.colA || '') + '" • ID: ' + (rec.id || 'Será gerado ao salvar');
-
-    // Preserva exatamente as 4 datas separadas (vazias ficam vazias)
-    els.detFimDoPrazo.textContent = (rec.fimDoPrazo && rec.fimDoPrazo.display) || '';
-    els.detPrazoLimiteJuntada.textContent = (rec.prazoLimiteJuntada && rec.prazoLimiteJuntada.display) || '';
-    els.detDataFatal.textContent = (rec.dataFatal && rec.dataFatal.display) || '';
-    els.detDataJuntada.textContent = (rec.dataJuntada && rec.dataJuntada.display) || '';
 
     var cls = classifyForDate(rec, state.referenceDateIso || state.meta.todayIso);
     els.detAttentionTags.innerHTML = renderAttentionBadgesHtml(cls, rec);
@@ -1410,6 +1689,10 @@
 
     var canEdit = Boolean(state.userAccess.canEdit);
     els.viewerNotice.classList.toggle('hidden', canEdit);
+    // Gaveta sem dados repetidos: quem edita vê o formulário; quem só lê, os mesmos campos como texto.
+    els.editForm.classList.toggle('hidden', !canEdit);
+    els.recordReadonly.classList.toggle('hidden', canEdit);
+    els.recordReadonly.innerHTML = canEdit ? '' : renderReadonlyRecordHtml(rec, cls);
     for (var f = 0; f < EDITABLE_FIELDS.length; f++) {
       var inputEl = document.getElementById(EDITABLE_FIELDS[f].elId);
       if (inputEl) inputEl.disabled = !canEdit || (EDITABLE_FIELDS[f].extended && !state.extended);
@@ -1423,6 +1706,13 @@
 
     updateFieldHints();
     els.modalBackdrop.classList.remove('hidden');
+    if (wasClosed) {
+      setDrawerBackgroundInert(true);
+      els.modalTitle.focus();
+    } else if (!canReceiveFocus(document.activeElement) || !els.modalBackdrop.contains(document.activeElement)) {
+      // O botão que tinha o foco sumiu (painel de confirmação ou de conflito fechado): o foco vai ao título.
+      els.modalTitle.focus();
+    }
   }
 
   /** Avisos abaixo do número do processo e da data fatal no formulário. Nunca impedem salvar. */
@@ -1458,10 +1748,13 @@
 
   function closeRecordModal() {
     if (state.isSaving) return;
+    var wasOpen = !els.modalBackdrop.classList.contains('hidden');
     els.modalBackdrop.classList.add('hidden');
+    setDrawerBackgroundInert(false);
     state.selectedRecordKey = null;
     state.selectedRecord = null;
     state.pendingDiffs = [];
+    if (wasOpen) restoreDrawerFocus();
   }
 
   function collectFormDiffs() {
@@ -1540,7 +1833,7 @@
     }).join('');
 
     els.confirmSavePanel.classList.remove('hidden');
-    els.confirmSavePanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    els.confirmSavePanel.scrollIntoView({ behavior: scrollBehaviorFor(prefersReducedMotion()), block: 'nearest' });
   }
 
   function executeConfirmedSave() {
@@ -1599,16 +1892,22 @@
             state.lastCreatedId = saved.id;
             state.lastCreatedUntil = Date.now() + 9000;
             var refIsoNow = state.referenceDateIso || state.meta.todayIso;
+            // O prazo novo aparece numa lista: na pauta, se for do dia; senão, na Agenda.
             if (!classifyForDate(saved, refIsoNow).inAttentionView) {
-              state.scope = 'all';
+              state.view = 'agenda';
+            } else if (state.view === 'painel') {
+              state.view = 'hoje';
             }
+            state.scope = state.view === 'agenda' ? 'all' : 'attention';
             closeRecordModal();
             renderAgenda();
             loadAgendaData({ silent: true });
             showToast('Novo processo incluído e confirmado na planilha (' + saved.numeroProcesso + ').', 'success');
-            var newRowEl = els.agendaTableBody.querySelector('tr[data-record-key="' + CSS.escape(recordKey(saved)) + '"]');
-            if (newRowEl) {
-              newRowEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            // O foco vai para o link da ficha nova (se os filtros a esconderem, fica em "Novo prazo").
+            var newLink = findListControl(recordKey(saved), '[data-open-key]');
+            if (newLink) {
+              newLink.focus({ preventScroll: true });
+              newLink.closest('.ficha').scrollIntoView({ behavior: scrollBehaviorFor(prefersReducedMotion()), block: 'center' });
             }
             return;
           }
@@ -1630,7 +1929,7 @@
         els.confirmSavePanel.classList.add('hidden');
         var errMsg = (res && res.message) || 'Não foi possível salvar na planilha.';
         els.modalFooterStatus.textContent = errMsg;
-        showToast(errMsg, 'error');
+        showToast(errMsg, 'danger');
       })
       .catch(function (err) {
         state.isSaving = false;
@@ -1638,7 +1937,7 @@
         els.btnCancelConfirm.disabled = false;
         els.btnExecuteSave.textContent = 'Confirmar gravação na planilha';
         els.modalFooterStatus.textContent = err.message;
-        showToast(err.message, 'error');
+        showToast(err.message, 'danger');
       });
   }
 
@@ -1666,12 +1965,33 @@
 
   /* -------------------- Carga de Dados da Planilha -------------------- */
 
+  function currentHHMM() {
+    var now = new Date();
+    return String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  }
+
+  /** Indicador da consulta no rodapé da barra lateral; o ponto pisca de leve (2 vezes) depois de cada carga. */
+  function setConsulted(status) {
+    var box = els.consultedIndicator;
+    els.metaSyncInfo.textContent = consultedLabel(status, loadedAtHHMM(state.meta.loadedAt) || currentHHMM());
+    box.classList.toggle('is-loading', status === 'loading');
+    box.classList.toggle('is-error', status === 'error');
+    box.classList.remove('is-fresh');
+    if (status === 'ok' && !prefersReducedMotion()) {
+      void box.offsetWidth; // recomeça o piscar
+      box.classList.add('is-fresh');
+    }
+  }
+
   function loadAgendaData(options) {
     var opts = options || {};
     els.btnRefresh.disabled = true;
+    setConsulted('loading');
     if (!opts.silent) {
+      // Carga pedida pela pessoa: o esqueleto aparece e as fichas entram de novo em sequência.
+      state.animateListNext = true;
       els.loadingState.classList.remove('hidden');
-      els.tableWrapper.classList.add('hidden');
+      els.agendaGroups.classList.add('hidden');
       els.emptyState.classList.add('hidden');
     }
     showGlobalAlert('');
@@ -1681,6 +2001,7 @@
         els.btnRefresh.disabled = false;
         if (!res || !res.ok) {
           els.loadingState.classList.add('hidden');
+          setConsulted('error');
           showGlobalAlert((res && res.message) || 'Erro ao carregar dados da planilha.', 'danger');
           return;
         }
@@ -1698,6 +2019,7 @@
 
         renderHeaderAndDemoBanner();
         populateAllFilterSelects();
+        setConsulted('ok');
         renderAgenda();
 
         if (opts.reopenKey) {
@@ -1708,6 +2030,7 @@
       .catch(function (err) {
         els.btnRefresh.disabled = false;
         els.loadingState.classList.add('hidden');
+        setConsulted('error');
         showGlobalAlert(err.message || 'Falha de comunicação ao carregar a agenda.', 'danger');
       });
   }
@@ -1720,6 +2043,206 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body || {})
     }).then(function (r) { return r.json(); });
+  }
+
+  /* -------------------- Destinos (Hoje, Agenda, Painel) e data consultada -------------------- */
+
+  /** Troca de página: Hoje (pauta da data), Agenda (carteira inteira) ou Painel (gráficos). */
+  function setView(view, options) {
+    var opts = options || {};
+    var changed = state.view !== view;
+    state.view = view;
+    state.scope = view === 'agenda' ? 'all' : 'attention';
+    if (changed) state.animateListNext = true;
+    renderAgenda();
+    if (changed) {
+      // O conteúdo entra com deslize curto e transparência (CSS, desligado com "reduzir movimento")
+      var content = view === 'painel' ? els.viewPainel : els.viewList;
+      content.classList.remove('view-enter');
+      void content.offsetWidth;
+      content.classList.add('view-enter');
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: scrollBehaviorFor(prefersReducedMotion()) });
+    }
+    if (opts.focusTitle) els.pageTitle.focus({ preventScroll: true });
+  }
+
+  function changeReferenceDate(iso) {
+    if (!iso) return;
+    state.referenceDateIso = iso;
+    state.animateListNext = true;
+    renderAgenda();
+  }
+
+  /* -------------------- Painel de filtros -------------------- */
+
+  function openFilterPanel() {
+    var panel = els.filterPanel;
+    if (panel.open) return;
+    if (window.innerWidth > 720) {
+      // Abre logo abaixo do botão Filtros, alinhado pela direita dele
+      var rect = els.btnFilters.getBoundingClientRect();
+      var width = Math.min(560, window.innerWidth - 24);
+      panel.style.margin = '0';
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      panel.style.top = Math.round(Math.min(rect.bottom + 8, window.innerHeight - 160)) + 'px';
+      panel.style.left = Math.round(Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12))) + 'px';
+    } else {
+      ['margin', 'right', 'bottom', 'top', 'left'].forEach(function (prop) { panel.style[prop] = ''; });
+    }
+    panel.showModal();
+    els.filterResponsavel.focus();
+  }
+
+  function clearAllFilters() {
+    state.filters = { search: '', responsavel: '', tribunal: '', priorizacao: '', tipo: '', protocolado: '' };
+    state.counterFilter = null;
+    els.searchInput.value = '';
+    populateAllFilterSelects();
+    renderAgenda();
+  }
+
+  /* -------------------- Busca rápida (Ctrl+K, Cmd+K, "/" ou Buscar) -------------------- */
+
+  var quickState = { opener: null, items: [], active: -1, restoreFocus: true };
+
+  function isTypingTarget(el) {
+    if (!el || !el.tagName) return false;
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return true;
+    if (el.tagName !== 'INPUT') return false;
+    return ['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file'].indexOf(String(el.type || '').toLowerCase()) === -1;
+  }
+
+  function openQuickSearch(opener) {
+    if (els.quickSearchDialog.open) return;
+    quickState.opener = opener && opener !== document.body && opener.isConnected ? opener : els.btnQuickSearch;
+    quickState.restoreFocus = true;
+    els.quickSearchInput.value = '';
+    renderQuickSearch();
+    els.quickSearchDialog.showModal();
+    els.quickSearchInput.focus();
+  }
+
+  function closeQuickSearch(restoreFocus) {
+    quickState.restoreFocus = restoreFocus;
+    if (els.quickSearchDialog.open) els.quickSearchDialog.close();
+  }
+
+  /** Resultados (até 8, de toda a carteira, sem chamar o servidor), a linha "ver todos" e os atalhos. */
+  function renderQuickSearch() {
+    var refIso = state.referenceDateIso || state.meta.todayIso;
+    var query = els.quickSearchInput.value;
+    var found = quickSearch(sortRecords(state.records, refIso), query, 8);
+    var items = found.results.map(function (rec) { return { type: 'record', rec: rec }; });
+    if (found.total > found.results.length) items.push({ type: 'more', total: found.total, query: query.trim() });
+    quickCommands(state.userAccess.canEdit).forEach(function (cmd) { items.push({ type: 'command', cmd: cmd }); });
+    quickState.items = items;
+    quickState.active = items.length ? 0 : -1;
+
+    var firstCommand = true;
+    els.quickSearchList.innerHTML = items.map(function (item, i) {
+      var cls = 'qs-option';
+      var inner;
+      if (item.type === 'record') {
+        var rec = item.rec;
+        var sub = [rec.numeroProcesso || '', rec.dataFatal && rec.dataFatal.display ? 'Data fatal ' + rec.dataFatal.display : '']
+          .filter(Boolean).join(' · ');
+        inner = '<span class="qs-option-main"><span class="qs-option-title">' + escapeHtml(rec.cliente || 'Cliente não informado') + '</span>' +
+          '<span class="qs-option-sub">' + escapeHtml(sub) + '</span></span>' +
+          renderAttentionBadgesHtml(classifyForDate(rec, refIso), rec);
+      } else if (item.type === 'more') {
+        inner = '<span class="qs-option-main"><span class="qs-option-title">Ver os ' + item.total + ' prazos encontrados na Agenda</span></span>';
+      } else {
+        if (firstCommand) {
+          cls += ' is-first-command';
+          firstCommand = false;
+        }
+        inner = '<span class="qs-option-main"><span class="qs-option-title">' + escapeHtml(item.cmd.label) + '</span></span>';
+      }
+      return '<li class="' + cls + '" id="qs-opt-' + i + '" role="option" aria-selected="false" data-qs-index="' + i + '">' + inner + '</li>';
+    }).join('');
+    updateQuickActive();
+
+    var status;
+    if (!query.trim()) status = 'Digite parte do número do processo ou o nome do cliente.';
+    else if (found.total === 0) status = 'Nenhum prazo encontrado.';
+    else if (found.total > found.results.length) status = 'Mostrando ' + found.results.length + ' de ' + found.total + ' prazos encontrados.';
+    else status = found.total === 1 ? '1 prazo encontrado.' : found.total + ' prazos encontrados.';
+    els.quickSearchStatus.textContent = status;
+  }
+
+  /** Opção escolhida pelas setas: aria-selected, aria-activedescendant e rolagem da lista até ela. */
+  function updateQuickActive() {
+    var options = els.quickSearchList.querySelectorAll('[role="option"]');
+    Array.prototype.forEach.call(options, function (opt, i) {
+      opt.setAttribute('aria-selected', String(i === quickState.active));
+    });
+    var active = options[quickState.active];
+    if (!active) {
+      els.quickSearchInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    els.quickSearchInput.setAttribute('aria-activedescendant', active.id);
+    var list = els.quickSearchList;
+    if (active.offsetTop < list.scrollTop) {
+      list.scrollTop = active.offsetTop;
+    } else if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = active.offsetTop + active.offsetHeight - list.clientHeight;
+    }
+  }
+
+  function activateQuickItem(index) {
+    var item = quickState.items[index];
+    if (!item) return;
+    var opener = quickState.opener;
+    if (item.type === 'record') {
+      // O processo abre na gaveta; ao fechá-la, o foco volta a quem abriu a busca rápida
+      closeQuickSearch(false);
+      openRecordModal(recordKey(item.rec), opener);
+      return;
+    }
+    if (item.type === 'more') {
+      closeQuickSearch(false);
+      state.filters.search = item.query;
+      els.searchInput.value = item.query;
+      if (state.view === 'agenda') renderAgenda();
+      else setView('agenda');
+      els.searchInput.focus();
+      return;
+    }
+    var id = item.cmd.id;
+    if (id === 'novo') {
+      closeQuickSearch(false);
+      openRecordModal(null, opener);
+      var numberField = document.getElementById('edit_numeroProcesso');
+      if (numberField) numberField.focus();
+    } else if (id === 'atualizar') {
+      closeQuickSearch(true);
+      loadAgendaData({ silent: false });
+    } else {
+      closeQuickSearch(false);
+      setView(id, { focusTitle: true });
+    }
+  }
+
+  /* -------------------- Celular: painel "Mais" -------------------- */
+
+  function setMoreOpen(open, returnFocus) {
+    els.appShell.classList.toggle('is-more-open', open);
+    els.btnMore.setAttribute('aria-expanded', String(open));
+    if (open) {
+      var first = Array.prototype.filter.call(els.sidebarFooter.querySelectorAll('button'), function (btn) {
+        return !btn.disabled && btn.getClientRects().length > 0;
+      })[0];
+      if (first) {
+        first.focus();
+      } else {
+        els.sidebarFooter.setAttribute('tabindex', '-1');
+        els.sidebarFooter.focus();
+      }
+    } else if (returnFocus) {
+      els.btnMore.focus();
+    }
   }
 
   /* -------------------- Bind de Eventos -------------------- */
@@ -1753,7 +2276,7 @@
     get('catalogKey').onchange = renderCatalog;
     get('catalogForm').onsubmit = function (e) { e.preventDefault(); changeOption('add', get('catalogName').value); };
     get('catalogItems').onclick = function (e) { if (e.target.hasAttribute('data-remove')) changeOption('remove', e.target.dataset.remove); };
-    get('newRecord').onclick = function () { openRecordModal(null); get('edit_numeroProcesso').focus(); };
+    get('newRecord').onclick = function () { openRecordModal(null, get('newRecord')); get('edit_numeroProcesso').focus(); };
     els.btnRefresh.addEventListener('click', function () {
       loadAgendaData({ silent: false });
     });
@@ -1767,77 +2290,134 @@
             showToast('IDs estáveis inicializados para ' + res.createdCount + ' linha(s).', 'success');
             loadAgendaData({ silent: true });
           } else {
-            showToast((res && res.message) || 'Não foi possível inicializar IDs.', 'error');
+            showToast((res && res.message) || 'Não foi possível inicializar IDs.', 'danger');
           }
         })
         .catch(function (err) {
           els.btnInitIds.disabled = false;
-          showToast(err.message, 'error');
+          showToast(err.message, 'danger');
         });
     });
 
+    // Data consultada
     els.btnPrevDay.addEventListener('click', function () {
-      state.referenceDateIso = shiftIsoDate(state.referenceDateIso, -1);
-      renderAgenda();
-    });
-
-    els.btnToday.addEventListener('click', function () {
-      state.referenceDateIso = state.meta.todayIso;
-      renderAgenda();
+      changeReferenceDate(shiftIsoDate(state.referenceDateIso, -1));
     });
 
     els.btnNextDay.addEventListener('click', function () {
-      state.referenceDateIso = shiftIsoDate(state.referenceDateIso, 1);
-      renderAgenda();
+      changeReferenceDate(shiftIsoDate(state.referenceDateIso, 1));
+    });
+
+    els.btnToday.addEventListener('click', function () {
+      changeReferenceDate(state.meta.todayIso);
+      // "Voltar para hoje" some quando a data volta a ser hoje: o foco vai para o título (a data)
+      els.pageTitle.focus({ preventScroll: true });
     });
 
     els.referenceDateInput.addEventListener('change', function (e) {
-      if (e.target.value) {
-        state.referenceDateIso = e.target.value;
+      if (e.target.value) changeReferenceDate(e.target.value);
+    });
+
+    // Destinos: barra lateral e, no celular, barra do rodapé
+    document.querySelectorAll('[data-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setMoreOpen(false, false);
+        setView(btn.getAttribute('data-view'), { focusTitle: true });
+      });
+    });
+
+    // Contadores em anel: cada um filtra a lista pelo grupo; clicar de novo desfaz
+    Array.prototype.forEach.call(els.counterButtons, function (btn) {
+      var desc = document.getElementById(btn.getAttribute('aria-describedby'));
+      if (desc) btn.title = desc.textContent;
+      btn.addEventListener('click', function () {
+        var kind = btn.getAttribute('data-counter');
+        state.counterFilter = state.counterFilter === kind ? null : kind;
         renderAgenda();
+      });
+    });
+
+    // Barra fixa: vira vidro fosco com contorno quando a lista rola por baixo
+    window.addEventListener('scroll', function () {
+      els.pageBar.classList.toggle('is-stuck', window.scrollY > 4);
+    }, { passive: true });
+
+    // Busca rápida
+    if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')) els.quickSearchKbd.textContent = '⌘ K';
+    els.btnQuickSearch.addEventListener('click', function () {
+      openQuickSearch(els.btnQuickSearch);
+    });
+    els.quickSearchInput.addEventListener('input', renderQuickSearch);
+    els.quickSearchInput.addEventListener('keydown', function (e) {
+      var count = quickState.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!count) return;
+        quickState.active = (quickState.active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
+        updateQuickActive();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (quickState.active >= 0) activateQuickItem(quickState.active);
+      }
+    });
+    els.quickSearchList.addEventListener('click', function (e) {
+      var option = e.target.closest('[data-qs-index]');
+      if (option) activateQuickItem(Number(option.getAttribute('data-qs-index')));
+    });
+    els.quickSearchList.addEventListener('mousemove', function (e) {
+      var option = e.target.closest('[data-qs-index]');
+      if (!option) return;
+      var index = Number(option.getAttribute('data-qs-index'));
+      if (index !== quickState.active) {
+        quickState.active = index;
+        updateQuickActive();
+      }
+    });
+    els.quickSearchDialog.addEventListener('close', function () {
+      // Esc, clique fora ou "Atualizar": o foco volta a quem abriu a busca rápida
+      if (quickState.restoreFocus && quickState.opener && quickState.opener.isConnected) quickState.opener.focus();
+      quickState.restoreFocus = true;
+    });
+
+    // Clique fora do conteúdo de uma janela (no fundo escurecido) fecha a janela
+    [els.quickSearchDialog, els.filterPanel].forEach(function (dialogEl) {
+      dialogEl.addEventListener('click', function (e) {
+        if (e.target !== dialogEl) return;
+        var rect = dialogEl.getBoundingClientRect();
+        var outside = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+        if (outside) {
+          if (dialogEl === els.quickSearchDialog) closeQuickSearch(true);
+          else dialogEl.close();
+        }
+      });
+    });
+
+    // Atalhos: Ctrl+K / Cmd+K em qualquer lugar e "/" fora de campos de texto; Esc fecha o "Mais"
+    document.addEventListener('keydown', function (e) {
+      var drawerOpen = !els.modalBackdrop.classList.contains('hidden');
+      var dialogOpen = els.quickSearchDialog.open || els.filterPanel.open || document.getElementById('catalogDialog').open;
+      if (e.key === 'Escape' && els.appShell.classList.contains('is-more-open') && !drawerOpen && !dialogOpen) {
+        setMoreOpen(false, true);
+        return;
+      }
+      if (drawerOpen || dialogOpen) return;
+      var isShortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k';
+      var isSlash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(e.target);
+      if (isShortcut || isSlash) {
+        e.preventDefault();
+        openQuickSearch(document.activeElement);
       }
     });
 
-    els.tabAttention.addEventListener('click', function () {
-      state.scope = 'attention';
-      renderAgenda();
+    // Celular: "Mais" abre o rodapé da barra lateral; clique fora fecha
+    els.btnMore.addEventListener('click', function () {
+      setMoreOpen(!els.appShell.classList.contains('is-more-open'), false);
     });
-
-    els.tabAll.addEventListener('click', function () {
-      state.scope = 'all';
-      renderAgenda();
+    document.addEventListener('click', function (e) {
+      if (!els.appShell.classList.contains('is-more-open')) return;
+      if (els.sidebarFooter.contains(e.target) || els.btnMore.contains(e.target)) return;
+      setMoreOpen(false, false);
     });
-
-    // Navegação da barra lateral e controle de gráficos
-    if (els.navDashboard) {
-      els.navDashboard.addEventListener('click', function () {
-        state.showAnalytics = true;
-        renderAgenda();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      });
-    }
-    if (els.navAttention) {
-      els.navAttention.addEventListener('click', function () {
-        state.showAnalytics = false;
-        state.scope = 'attention';
-        renderAgenda();
-        if (els.docketAnchor) els.docketAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-    if (els.navAll) {
-      els.navAll.addEventListener('click', function () {
-        state.showAnalytics = false;
-        state.scope = 'all';
-        renderAgenda();
-        if (els.docketAnchor) els.docketAnchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-    if (els.btnToggleAnalytics) {
-      els.btnToggleAnalytics.addEventListener('click', function () {
-        state.showAnalytics = !state.showAnalytics;
-        renderAgenda();
-      });
-    }
 
     // Alternador de modo do gráfico temporal (Prazos por dia vs Entradas/Atualizações)
     document.querySelectorAll('[data-timeline-mode]').forEach(function (btn) {
@@ -1850,58 +2430,56 @@
       });
     });
 
-    // Clique interativo nos gráficos para filtrar a carteira
+    // Gráficos do Painel: o clique que filtra aplica o filtro e leva à Agenda; o dia da linha do tempo leva a Hoje
     if (els.analyticsSection) {
+      var openChartDay = function (dateBar) {
+        var targetDate = dateBar.getAttribute('data-chart-date');
+        if (!targetDate) return;
+        state.referenceDateIso = targetDate;
+        setView('hoje', { focusTitle: true });
+        showToast('Data consultada alterada para ' + formatShortBr(targetDate) + '.', 'info');
+      };
+      // Em tela estreita a linha do tempo rola de lado, e o navegador, sozinho, deixa o dia focado
+      // pela metade na borda: rolar até a coluna inteira (só no foco pelo teclado)
+      els.analyticsSection.addEventListener('focusin', function (e) {
+        var dateBar = e.target.closest('[data-chart-date]');
+        if (!dateBar || !dateBar.matches(':focus-visible')) return;
+        dateBar.scrollIntoView({ behavior: scrollBehaviorFor(prefersReducedMotion()), block: 'nearest', inline: 'nearest' });
+      });
+      // O dia da linha do tempo é um botão no SVG: Enter e espaço fazem o mesmo que o clique
+      els.analyticsSection.addEventListener('keydown', function (e) {
+        if (!(e.key === 'Enter' || e.key === ' ')) return;
+        var dateBar = e.target.closest('[data-chart-date]');
+        if (!dateBar) return;
+        e.preventDefault();
+        openChartDay(dateBar);
+      });
       els.analyticsSection.addEventListener('click', function (e) {
         var dateBar = e.target.closest('[data-chart-date]');
         if (dateBar) {
-          var targetDate = dateBar.getAttribute('data-chart-date');
-          if (targetDate) {
-            state.referenceDateIso = targetDate;
-            state.scope = 'attention';
-            renderAgenda();
-            showToast('Data consultada alterada para ' + formatShortBr(targetDate) + '.', 'info');
-          }
+          openChartDay(dateBar);
           return;
         }
-        var respBtn = e.target.closest('[data-chart-resp]');
-        if (respBtn) {
-          var resp = respBtn.getAttribute('data-chart-resp');
-          state.filters.responsavel = normalizeText(state.filters.responsavel) === normalizeText(resp) ? '' : resp;
-          state.scope = 'all';
+        var chartFilters = [
+          ['[data-chart-resp]', 'data-chart-resp', 'responsavel'],
+          ['[data-chart-proto]', 'data-chart-proto', 'protocolado'],
+          ['[data-chart-prio]', 'data-chart-prio', 'priorizacao'],
+          ['[data-chart-tribunal]', 'data-chart-tribunal', 'tribunal']
+        ];
+        for (var i = 0; i < chartFilters.length; i++) {
+          var chartBtn = e.target.closest(chartFilters[i][0]);
+          if (!chartBtn) continue;
+          var value = chartBtn.getAttribute(chartFilters[i][1]);
+          var filterKey = chartFilters[i][2];
+          state.filters[filterKey] = normalizeText(state.filters[filterKey]) === normalizeText(value) ? '' : value;
           populateAllFilterSelects();
-          renderAgenda();
+          setView('agenda', { focusTitle: true });
           return;
-        }
-        var protoBtn = e.target.closest('[data-chart-proto]');
-        if (protoBtn) {
-          var proto = protoBtn.getAttribute('data-chart-proto');
-          state.filters.protocolado = normalizeText(state.filters.protocolado) === normalizeText(proto) ? '' : proto;
-          state.scope = 'all';
-          populateAllFilterSelects();
-          renderAgenda();
-          return;
-        }
-        var prioBtn = e.target.closest('[data-chart-prio]');
-        if (prioBtn) {
-          var prio = prioBtn.getAttribute('data-chart-prio');
-          state.filters.priorizacao = normalizeText(state.filters.priorizacao) === normalizeText(prio) ? '' : prio;
-          state.scope = 'all';
-          populateAllFilterSelects();
-          renderAgenda();
-          return;
-        }
-        var tribBtn = e.target.closest('[data-chart-tribunal]');
-        if (tribBtn) {
-          var trib = tribBtn.getAttribute('data-chart-tribunal');
-          state.filters.tribunal = normalizeText(state.filters.tribunal) === normalizeText(trib) ? '' : trib;
-          state.scope = 'all';
-          populateAllFilterSelects();
-          renderAgenda();
         }
       });
     }
 
+    // Filtrar esta lista (sem animação: as fichas não entram de novo a cada tecla)
     els.searchInput.addEventListener('input', function (e) {
       state.filters.search = e.target.value || '';
       renderAgenda();
@@ -1920,32 +2498,42 @@
       });
     });
 
-    els.btnClearFilters.addEventListener('click', function () {
-      state.filters = {
-        search: '',
-        responsavel: '',
-        tribunal: '',
-        priorizacao: '',
-        tipo: '',
-        protocolado: ''
-      };
-      els.searchInput.value = '';
+    els.btnFilters.addEventListener('click', openFilterPanel);
+    els.btnCloseFilters.addEventListener('click', function () {
+      els.filterPanel.close();
+    });
+    els.filterPanel.addEventListener('close', function () {
+      // Esc, Fechar ou clique fora: o foco volta ao botão Filtros
+      els.btnFilters.focus();
+    });
+    els.btnClearFilters.addEventListener('click', clearAllFilters);
+
+    // Etiquetas dos filtros ativos: remover a etiqueta remove o filtro
+    els.filterChips.addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-remove-filter]');
+      if (!chip) return;
+      var chips = Array.prototype.slice.call(els.filterChips.querySelectorAll('[data-remove-filter]'));
+      var position = chips.indexOf(chip);
+      state.filters[chip.getAttribute('data-remove-filter')] = '';
       populateAllFilterSelects();
       renderAgenda();
+      var remaining = els.filterChips.querySelectorAll('[data-remove-filter]');
+      (remaining[Math.min(position, remaining.length - 1)] || els.btnFilters).focus();
     });
 
-    els.agendaTableBody.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-open-key]');
-      var row = e.target.closest('tr[data-record-key]');
-      var key = (btn && btn.getAttribute('data-open-key')) || (row && row.getAttribute('data-record-key'));
-      if (!key) return;
+    els.agendaGroups.addEventListener('click', function (e) {
+      var ficha = e.target.closest('li[data-record-key]');
+      if (!ficha) return;
+      var key = ficha.getAttribute('data-record-key');
       var toggleProtBtn = e.target.closest('[data-toggle-protocolado]');
       if (toggleProtBtn && state.userAccess.canEdit) {
-        if (toggleProtBtn.disabled || state.isSaving) return;
+        // Protocolado grava com um clique. O botão fica com aria-disabled (e não disabled) para não perder o foco:
+        // ao redesenhar, o foco volta ao botão Protocolado da mesma ficha.
+        if (toggleProtBtn.getAttribute('aria-disabled') === 'true' || state.isSaving) return;
         var targetRec = state.records.find(function (r) { return recordKey(r) === key; });
         if (!targetRec) return;
         var nextProtVal = toggleProtBtn.getAttribute('data-toggle-protocolado');
-        toggleProtBtn.disabled = true;
+        toggleProtBtn.setAttribute('aria-disabled', 'true');
         toggleProtBtn.classList.add('is-saving');
         state.isSaving = true;
 
@@ -1971,23 +2559,23 @@
             showToast('Protocolado atualizado para "' + nextProtVal + '" (' + (saved.numeroProcesso || 'registro') + ').', 'success');
             return;
           }
-          toggleProtBtn.disabled = false;
+          toggleProtBtn.removeAttribute('aria-disabled');
           toggleProtBtn.classList.remove('is-saving');
           if (res && res.code === 'CONFLICT') {
-            openRecordModal(key);
+            openRecordModal(key, toggleProtBtn);
             showConflictState(res);
             return;
           }
-          showToast((res && res.message) || 'Não foi possível atualizar o campo Protocolado.', 'error');
+          showToast((res && res.message) || 'Não foi possível atualizar o campo Protocolado.', 'danger');
         }).catch(function (err) {
           state.isSaving = false;
-          toggleProtBtn.disabled = false;
+          toggleProtBtn.removeAttribute('aria-disabled');
           toggleProtBtn.classList.remove('is-saving');
-          showToast(err.message || 'Erro ao atualizar Protocolado.', 'error');
+          showToast(err.message || 'Erro ao atualizar Protocolado.', 'danger');
         });
         return;
       }
-      var cell = e.target.closest('.col-passos');
+      var cell = e.target.closest('.ficha-steps');
       if (cell && state.userAccess.canEdit) {
         if (e.target.closest('[data-steps]')) {
           var record = state.records.find(function (r) { return recordKey(r) === key; });
@@ -1999,7 +2587,7 @@
         }
         if (e.target.closest('[data-review-steps]')) {
           var draft = cell.querySelector('textarea').value;
-          openRecordModal(key);
+          openRecordModal(key, e.target.closest('[data-review-steps]'));
           els.editProximosPassos.value = draft;
           onEditFormChanged();
           showPreSaveConfirmation();
@@ -2008,7 +2596,8 @@
         if (e.target.closest('[data-cancel-steps]')) { renderAgenda(); return; }
         if (e.target.closest('textarea')) return;
       }
-      openRecordModal(key);
+      // Clique em qualquer parte da ficha: quem "abriu" é o link principal da própria ficha.
+      openRecordModal(key, ficha.querySelector('[data-open-key]'));
     });
 
     els.btnCloseModal.addEventListener('click', closeRecordModal);
@@ -2017,8 +2606,11 @@
       if (e.target === els.modalBackdrop) closeRecordModal();
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !els.modalBackdrop.classList.contains('hidden')) {
+      if (els.modalBackdrop.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
         closeRecordModal();
+      } else if (e.key === 'Tab') {
+        keepTabInsideDrawer(e);
       }
     });
 

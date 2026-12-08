@@ -407,7 +407,7 @@ test('10. Servidor demo local responde HTML com banner visível e endpoints RPC 
     const htmlRes = await httpReq('GET', '/');
     assert.strictEqual(htmlRes.status, 200);
     assert.ok(htmlRes.body.includes('Modo Demonstração Local'));
-    assert.ok(htmlRes.body.includes('Agenda de Prazos — Controladoria'));
+    assert.ok(htmlRes.body.includes('Hub Mariane S. Volpato — Agenda de prazos'));
     // A ponte google.script.run serve todos os métodos do /api/rpc (inclusive os de usuários)
     for (const m of ['apiListUsers', 'apiSetUser', ...RPC_METHODS]) {
       assert.ok(htmlRes.body.includes("invoke('" + m + "'"), 'ponte sem ' + m);

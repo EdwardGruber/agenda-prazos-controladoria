@@ -24,13 +24,18 @@ Use sempre estes termos, com esta grafia, e nunca sinônimos:
 | tribunal | foro, vara (quando o dado é o tribunal) |
 | número do processo | nº, num., código |
 
-Exceção que já existe: o indicador "02 · Vencimento" do painel (`src/Index.html`). Fica como está até o usuário decidir.
+A antiga exceção "02 · Vencimento" saiu da tela junto com os cartões do painel (redesenho "pauta do dia", 2026-12-07); não há exceção ao glossário.
+
+Nomes fixos da navegação e da pauta (redesenho de 2026-12-07): destinos "Hoje", "Agenda", "Painel" e, no celular, "Mais"; títulos de grupo "Pendentes de conferência", "Fatal no dia", "Juntada no dia" e "Demais prazos"; contadores com `ringDescription` ("2 pendentes de conferência, de 6 prazos na pauta"); indicador "Consultado às HH:MM" (nunca "Sincronizado": o app não recarrega sozinho); "Filtrar esta lista" para o filtro e "Buscar" para a busca rápida (Ctrl+K); botão "Novo prazo".
 
 ## Forma
 
 - Maiúscula só no início da frase e em nomes próprios. Nada de Title Case em botões e títulos.
 - Meses e dias da semana em minúsculas ("7 de dezembro", "segunda-feira").
 - Botão começa por verbo e diz o resultado, como o "Revisar e salvar" do app.
+- Nome do sistema: "Hub Mariane S. Volpato" (curto: "Hub Volpato"; emblema "MV"); subtítulo "Controladoria jurídica · Direito bancário" (decisão do usuário em 2026-12-07).
+- **Sem linguagem de planilha na tela** (decisão do usuário em 2026-12-07): nada de letras de coluna ("Col. E", "(K)"), "Colunas A a P", nomes de aba, fuso ou numeração "01 · …" em texto visível. Quem mantém a planilha encontra as colunas no "Detalhes técnicos" recolhido no fim da gaveta. Continuam os textos que dizem onde o app grava ("Confirmar gravação na planilha", conflito, carga, gravação, somente leitura), porque os colegas também editam a planilha direto.
+- Maiúsculas vêm do texto, não do CSS: nada de `text-transform: uppercase` em rótulos e títulos (fica só no selo "Modo demonstração local" e no cabeçalho da tabela antiga).
 - Em texto novo de espera, reticências com o caractere `…` (como "Salvando…"). Os textos atuais com `...` ("Carregando planilha...", "Verificando acesso...", "Carregando prazos da planilha...", "Gravando na planilha...", "Aguardando confirmação da planilha...") só mudam se o pedido incluir.
 
 ## Datas e números
