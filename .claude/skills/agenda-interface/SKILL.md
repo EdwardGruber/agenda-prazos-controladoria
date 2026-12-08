@@ -11,10 +11,10 @@ A interface é uma página só, escrita à mão em HTML, CSS e JavaScript, sem f
 
 | Arquivo | Papel |
 | --- | --- |
-| `src/Index.html` | Marcação. Puxa os outros dois com `<?!= include('Styles'); ?>` e `<?!= include('AppScript'); ?>` (o `doGet` do `src/Code.gs` usa `createTemplateFromFile('Index')`, e `include()` devolve o conteúdo do arquivo). |
+| `src/Index.html` | Marcação. Puxa os outros dois com `<?!= include('Styles'); ?>` e `<?!= include('AppScript'); ?>` (marcadores de texto: quem os troca é o `pages/build.js` e o `local-demo/server.js`. Desde o login próprio, de 2026-12-07, o `doGet` do `src/Code.gs` responde só um aviso em texto e não serve mais esta página, e a função `include()` não existe mais). |
 | `src/Styles.html` | Todo o CSS, num `<style>`. Os tokens ficam no `:root`. |
 | `src/AppScript.html` | Todo o JavaScript, num `<script>`, sem módulos. |
-| `pages/` | A casca do GitHub Pages: `build.js`, `access.js` (login do Google e chamada à API do Apps Script), `login.html`, `sw.js`, `manifest.webmanifest` e os ícones. |
+| `pages/` | A casca do GitHub Pages: `build.js`, `access.js` (login do Google só de identidade, sessão guardada no navegador e chamada ao Web App do Apps Script), `login.html`, `sw.js`, `manifest.webmanifest` e os ícones. |
 
 Fora do front-end: `src/*.gs`, `src/appsscript.json`, `local-demo/`, `sample-data/` e `conserto/`. Se a mudança pedir algo nesses arquivos, pare e diga o que falta.
 
@@ -55,9 +55,9 @@ Layout escolhido pelo usuário (L1): mudar a estrutura é decisão dele. O desen
 
 `callServer(methodName, payload)` no `src/AppScript.html` escolhe:
 
-1. **GitHub Pages:** `window.agendaPages.call`, definido em `pages/access.js`, que chama a API do Apps Script com o token do Google Identity Services.
-2. **Apps Script:** `google.script.run.withSuccessHandler(...).withFailureHandler(...)`.
-3. **Demonstração local:** `local-demo/server.js` imita o `google.script.run` e só aceita os métodos da lista `allowed`: `apiGetAgendaData`, `apiSaveRecord`, `apiEnsureStableIds`, `apiCreateRecord`, `apiChangeOption`.
+1. **GitHub Pages:** `window.agendaPages.call`, definido em `pages/access.js`, que manda `{ method, payload, session }` por `fetch` ao endereço `/exec` do Web App (a sessão vem do `apiLogin`, depois do botão do Google). É o único transporte em produção.
+2. **Apps Script:** `google.script.run.withSuccessHandler(...).withFailureHandler(...)`. Em produção não existe mais (o `doGet` não serve página); o ramo continua no `callServer` porque a demonstração local o imita.
+3. **Demonstração local:** `local-demo/server.js` imita o `google.script.run` e só aceita os métodos da lista `RPC_METHODS`: `apiGetAgendaData`, `apiSaveRecord`, `apiEnsureStableIds`, `apiCreateRecord`, `apiChangeOption`, `apiListUsers`, `apiSetUser`. O perfil do demo (`/api/demo/set-role`) é `ADMIN`, `EDITOR` ou `VIEWER`.
 
 Chame só funções que já existem nos três. Função nova de servidor é mudança fora do front-end (servidor, lista `allowed`, `gas-runtime.js` e testes): pare e devolva ao agente principal.
 
@@ -95,7 +95,7 @@ As quebras de layout são 1240, 980 e 720 px (`@media (max-width: ...)`). Confir
 ## Navegador
 
 - **Demonstração local**, com dados fictícios: `npm start`, em `http://127.0.0.1:3000`. É onde se confere a agenda e os gráficos.
-- **`dist/` local** montado sem credenciais: `npm run build:pages` e depois `python -m http.server 8080 --bind 127.0.0.1 --directory dist`, em `http://localhost:8080`. Sem credenciais ele mostra só a tela de login, com o botão desativado: serve para conferir o build, o login, o manifesto e o service worker, não a agenda.
+- **`dist/` local** montado sem credenciais: `npm run build:pages` e depois `python -m http.server 8080 --bind 127.0.0.1 --directory dist`, em `http://localhost:8080`. Sem credenciais ele mostra só a tela de login, com o aviso de configuração no lugar do botão do Google: serve para conferir o build, o login, o manifesto e o service worker, não a agenda.
 - Encerre ao terminar qualquer servidor que você iniciou. Nunca abra a implantação real, nem entre com a conta do escritório.
 
 ## Fechar uma mudança

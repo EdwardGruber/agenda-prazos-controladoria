@@ -237,11 +237,10 @@
     line-height: 1.55;
   }
 
-  #loginButton {
-    width: 100%;
-    padding: 13px 18px;
-    font-size: 14px;
-    border-radius: var(--radius-control);
+  /* O botão é desenhado pelo Google (login só de identidade); a altura fica reservada
+     para o texto do cartão não pular quando ele aparece. */
+  #googleButton {
+    min-height: 44px;
   }
 
   .login-footnote {

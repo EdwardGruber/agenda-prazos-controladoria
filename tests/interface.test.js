@@ -223,9 +223,11 @@ test('login e página sem internet', () => {
   assert.ok(login.includes(NOME), 'pages/login.html deve ter o nome novo');
   assert.match(login, /<div class="login-emblem" aria-hidden="true">MV<\/div>/, 'emblema MV no login');
   assert.ok(login.includes(SUBTITULO), 'subtítulo no login');
-  // O botão e o fluxo de login não mudam nesta etapa.
+  // Login próprio (2026-12-07): o botão passa a ser o desenhado pelo Google, dentro de #googleButton.
   assert.ok(login.includes('<p id="loginMessage" role="status">'), 'a região de mensagem do login continua');
-  assert.ok(login.includes('<button id="loginButton" type="button" class="btn btn-primary">Entrar com Google</button>'), 'o botão de login continua igual');
+  assert.ok(login.includes('<div id="googleButton"></div>'), 'o lugar do botão do Google');
+  assert.ok(!login.includes('loginButton'), 'o botão antigo sai');
+  assert.ok(!/Google Drive|acesso à planilha/.test(login), 'o login não cita permissões do Google Drive nem acesso à planilha');
   const sw = readSrc('pages/sw.js');
   assert.ok(sw.includes(NOME), 'a página sem internet deve ter o nome novo');
   // Só o texto da página muda: a navegação continua sem cache.

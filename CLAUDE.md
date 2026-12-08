@@ -24,7 +24,7 @@ Agenda web de prazos da controladoria jurídica do escritório (direito bancári
 
 1. **Dados reais nunca entram no projeto.** A planilha do escritório, exportações dela, nomes de clientes e números de processos reais ficam só no Google Drive. `sample-data/` guarda só dados fictícios.
 2. **Credenciais nunca entram no repositório nem vão para modelos de fora.** `.clasp.json`, `.clasprc.json`, `.env*`, tokens, chaves e os demais arquivos que o `.gitignore` bloqueia como segredo. As pontes do conserto recusam esses arquivos pelo nome, antes de lê-los.
-3. **Nada se publica sem pedido do usuário.** `clasp push` e `deploy`, nova versão do executável no Apps Script, push em `main` (que dispara a publicação no GitHub Pages) e mudanças nas configurações do GitHub ou do Google Cloud só quando ele pedir.
+3. **Nada se publica sem pedido do usuário.** `clasp push` e `deploy`, nova implantação ou nova versão do App da Web no Apps Script, push em `main` (que dispara a publicação no GitHub Pages) e mudanças nas configurações do GitHub ou do Google Cloud só quando ele pedir.
 4. **Commit e push só quando o usuário pedir** (ver Versionamento).
 5. **`src/` é exatamente o que vai para o Apps Script**: só código do app.
 6. **Mudança no app termina com `npm test` passando.** Vale para `src/`, `local-demo/`, `pages/`, `tests/`, `sample-data/` e `package.json`. Mudança de comportamento do app atualiza o `README.md` na mesma passagem.
@@ -79,4 +79,4 @@ Pedido do usuário de mudança, melhoria ou exclusão no front-end (`src/Index.h
 
 ## Versionamento
 
-Repositório no GitHub (`origin`), branch principal `main`. Commit e push só quando o usuário pedir. Push em `main` publica: o fluxo do GitHub Pages roda `npm test`, o build e publica `dist/`. Atualizações do servidor também pedem nova versão do executável no Apps Script (passos no `README.md`), só quando o usuário pedir. Os relatórios de `revisoes/` são versionados com o resto do projeto.
+Repositório no GitHub (`origin`), branch principal `main`. Commit e push só quando o usuário pedir. Push em `main` publica: o fluxo do GitHub Pages roda `npm test`, o build e publica `dist/`. Atualizações do servidor também pedem nova versão da implantação do App da Web no Apps Script (passos no `README.md`), só quando o usuário pedir. Os relatórios de `revisoes/` são versionados com o resto do projeto.

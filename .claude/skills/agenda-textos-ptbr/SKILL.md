@@ -48,7 +48,7 @@ Nomes fixos da navegação e da pauta (redesenho de 2026-12-07): destinos "Hoje"
 
 Os exemplos entre aspas nesta seção são ilustrativos, salvo o que vem marcado como texto do app.
 
-- **Erro:** diz o que houve e o que fazer agora. Texto do app: "Sua sessão expirou. Copie as alterações em aberto e use Sair para entrar novamente."
+- **Erro:** diz o que houve e o que fazer agora. Texto do app: "Sua sessão expirou. Entre novamente para continuar."
 - **Estado vazio:** diz por que está vazio e, se houver, o próximo passo. Texto do app: "Nenhum prazo em atenção para esta data".
 - **Confirmação antes de gravar:** nomeia a ação e a consequência. Texto do app: "Confirmar gravação na planilha".
 - **Aviso de demonstração:** sempre deixa claro que os dados são fictícios.
