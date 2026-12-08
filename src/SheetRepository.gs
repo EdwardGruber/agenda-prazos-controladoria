@@ -260,11 +260,13 @@ function fetchAgendaSnapshot() {
     loadedAt: formatTimestampBr(new Date(), config.timezone)
   };
   if (userAccess.isAdmin) {
-    // Aba "Usuários" com o cabeçalho alterado não impede o administrador de ver a agenda.
+    // Aba "Usuários" estragada (cabeçalho alterado, colunas apagadas...) não impede o administrador
+    // de ver a agenda: só a contagem de pedidos fica sem número. O acesso dos demais continua
+    // falhando fechado, em resolveAccessForEmail_.
     try {
       meta.pendingAccessRequests = countPendingRequests_(spreadsheet);
     } catch (usersErr) {
-      if (!usersErr || usersErr.appCode !== 'CONFIG_ERROR') throw usersErr;
+      if (!usersErr || !usersErr.appCode) console.error(usersErr);
       meta.pendingAccessRequests = null;
     }
   }

@@ -650,22 +650,54 @@ test('A1. Sessão vale 30 dias, recusa adulteração, vencimento e segredo ausen
   assert.strictEqual(env.api.readSession_(s, t0), null);
 });
 
+// Token fictício com a forma de um token do Google (três partes base64url separadas por ponto).
+const TOKEN_FORMA = 'cabecalho.corpo.assinatura';
+
 test('A2. Token do Google: exige aud, emissor, e-mail verificado e no máximo 10 minutos', () => {
   const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
   const now = Date.UTC(2026, 10, 26, 12);
   const ok = { aud: 'cliente-teste', iss: 'https://accounts.google.com', email: 'Ana@Gmail.com', email_verified: 'true',
     name: 'Ana', iat: String(now / 1000 - 60), exp: String(now / 1000 + 3000) };
   env.setTokenInfo(ok);
-  assert.deepStrictEqual({ ...env.api.verifyGoogleIdToken_('t', now) }, { email: 'ana@gmail.com', name: 'Ana' });
+  assert.deepStrictEqual({ ...env.api.verifyGoogleIdToken_(TOKEN_FORMA, now) }, { email: 'ana@gmail.com', name: 'Ana' });
   for (const ruim of [{ aud: 'outro' }, { iss: 'https://evil.example' }, { email_verified: 'false' },
     { iat: String(now / 1000 - 601) }, { exp: String(now / 1000 - 1) }, { email: '' }]) {
     env.setTokenInfo(Object.assign({}, ok, ruim));
-    assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'AUTH_REQUIRED');
+    assert.throws(() => env.api.verifyGoogleIdToken_(TOKEN_FORMA, now), (e) => e.appCode === 'AUTH_REQUIRED');
   }
   env.setTokenInfo(null); // tokeninfo responde erro HTTP
-  assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'AUTH_REQUIRED');
+  assert.throws(() => env.api.verifyGoogleIdToken_(TOKEN_FORMA, now), (e) => e.appCode === 'AUTH_REQUIRED');
   env.setTokenInfo(ok); env.setProperty('GOOGLE_CLIENT_ID', '');
-  assert.throws(() => env.api.verifyGoogleIdToken_('t', now), (e) => e.appCode === 'CONFIG_ERROR');
+  assert.throws(() => env.api.verifyGoogleIdToken_(TOKEN_FORMA, now), (e) => e.appCode === 'CONFIG_ERROR');
+});
+
+test('A3. GOOGLE_CLIENT_ID com espaço ou quebra de linha nas pontas ainda confere o aud; só espaços é CONFIG_ERROR', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const now = Date.UTC(2026, 10, 26, 12);
+  env.setTokenInfo({ aud: 'cliente-teste', iss: 'accounts.google.com', email: 'ana@gmail.com', email_verified: 'true',
+    name: 'Ana', iat: String(now / 1000 - 60), exp: String(now / 1000 + 3000) });
+  env.setProperty('GOOGLE_CLIENT_ID', ' cliente-teste\n');
+  assert.strictEqual(env.api.verifyGoogleIdToken_(TOKEN_FORMA, now).email, 'ana@gmail.com');
+  env.setProperty('GOOGLE_CLIENT_ID', ' \n\t ');
+  assert.throws(() => env.api.verifyGoogleIdToken_(TOKEN_FORMA, now), (e) => e.appCode === 'CONFIG_ERROR');
+});
+
+test('A4. Token fora da forma de um token do Google é recusado sem gastar chamada ao Google', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY });
+  const now = Date.UTC(2026, 10, 26, 12);
+  env.setTokenInfo({ aud: 'cliente-teste', iss: 'accounts.google.com', email: 'ana@gmail.com', email_verified: 'true',
+    name: 'Ana', iat: String(now / 1000 - 60), exp: String(now / 1000 + 3000) });
+  const lixos = [undefined, null, '', 't', 123, {}, ['a', 'b', 'c'], 'a.b', 'a..c', '.b.c', 'a.b.', 'a.b.c.d',
+    'a.b.c d', 'a.b.c=', 'a+b.c.d', 'a/b.c.d', 'x'.repeat(4093) + '.b.c'];
+  for (const lixo of lixos) {
+    assert.throws(() => env.api.verifyGoogleIdToken_(lixo, now), (e) => e.appCode === 'AUTH_REQUIRED', String(lixo).slice(0, 20));
+  }
+  assert.strictEqual(env.runtime.fetchCount, 0, 'nenhuma chamada ao tokeninfo');
+  // No limite de 4096 caracteres a forma é aceita e o Google é consultado.
+  assert.strictEqual(env.api.verifyGoogleIdToken_('x'.repeat(4092) + '.b.c', now).email, 'ana@gmail.com');
+  assert.strictEqual(env.runtime.fetchCount, 1);
+  assert.deepStrictEqual(env.request('apiLogin', { idToken: 'lixo' }), { ok: false, code: 'AUTH_REQUIRED', message: 'Entre novamente para continuar.' });
+  assert.strictEqual(env.runtime.fetchCount, 1);
 });
 
 test('U1. Papel vem da aba; ADMIN_EMAILS é sempre administrador; desconhecido não tem acesso', () => {
@@ -701,6 +733,17 @@ test('U3. Pedido de acesso: um por e-mail, limite de 50, texto nunca vira fórmu
   assert.strictEqual(env.api.requestAccess_(ss, 'NOVO@gmail.com', 'Novo'), 'PENDENTE');
   assert.strictEqual(env.usersRows().filter((r) => r[0] === 'novo@gmail.com').length, 1);
   assert.ok(!/^[=+\-@]/.test(env.usersRows().find((r) => r[0] === 'novo@gmail.com')[1]));
+  // E-mail que a planilha leria como fórmula: nenhuma linha gravada, nem pelo pedido nem pelo login.
+  const linhasAntes = JSON.stringify(env.usersRows());
+  for (const ruim of ['=x@gmail.com', '+x@gmail.com', '-x@gmail.com', '@x@gmail.com', "'x@gmail.com"]) {
+    assert.throws(() => env.api.requestAccess_(ss, ruim, 'X'), (e) => e.appCode === 'USER_INVALID', ruim);
+    assert.throws(() => env.api.setUser_(ss, 'admin@escritorio-exemplo.local', { email: ruim, action: 'add', role: 'EDITOR' }),
+      (e) => e.appCode === 'USER_INVALID', ruim);
+  }
+  for (const ruim of ['=x@gmail.com', '+x@gmail.com']) {
+    assert.deepStrictEqual(loginAs(env, ruim), { ok: false, code: 'AUTH_REQUIRED', message: 'Entre novamente para continuar.' });
+  }
+  assert.strictEqual(JSON.stringify(env.usersRows()), linhasAntes);
   for (let i = 0; i < 49; i++) env.api.requestAccess_(ss, 'p' + i + '@gmail.com', '');
   assert.strictEqual(env.api.requestAccess_(ss, 'a-mais@gmail.com', ''), 'LIMITE');
   assert.strictEqual(env.api.countPendingRequests_(ss), 50);
@@ -752,6 +795,27 @@ test('U6. Cabeçalho estragado não tira o administrador fixo; os demais ficam s
   assert.throws(() => env.api.resolveAccessForEmail_(ss, 'ed@x.com'), (e) => e.appCode === 'CONFIG_ERROR');
 });
 
+test('U7. Aba Usuários com menos de 7 colunas: o administrador fixo vê a agenda sem a contagem; os demais ficam sem acesso', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  env.putUserRow(['ed@x.com', '', 'Editor', 'Ativo', '', '', '']);
+  const aba = env.spreadsheet.getSheetByName('Usuários');
+  aba.maxColumns = 5; // colunas F e G apagadas na planilha
+  aba.rows = aba.rows.map((r) => r.slice(0, 5));
+  const adm = loginAs(env, 'admin@escritorio-exemplo.local');
+  assert.strictEqual(adm.ok, true);
+  const snap = env.request('apiGetAgendaData', undefined, adm.session);
+  assert.strictEqual(snap.ok, true);
+  assert.strictEqual(snap.meta.pendingAccessRequests, null);
+  // Falha fechada para quem não é fixo: nem login, nem chamada com sessão antiga.
+  const ed = loginAs(env, 'ed@x.com');
+  assert.deepStrictEqual([ed.ok, ed.code, ed.session], [false, 'SERVER_ERROR', undefined]);
+  const sessaoAntiga = env.api.signSession_('ed@x.com', Date.now());
+  const chamada = env.request('apiGetAgendaData', undefined, sessaoAntiga);
+  assert.deepStrictEqual([chamada.ok, chamada.code, chamada.records], [false, 'SERVER_ERROR', undefined]);
+  assert.strictEqual(aba.rows.length, 2, 'nada gravado na aba');
+  assert.ok(env.consoleErrors.length >= 2, 'os erros sem código vão para o registro do Apps Script');
+});
+
 /* =========================================================================
  * Entrada única doPost e barreira de papel
  * ========================================================================= */
@@ -759,7 +823,7 @@ function loginAs(env, email) {
   const now = Date.now();
   env.setTokenInfo({ aud: 'cliente-teste', iss: 'accounts.google.com', email, email_verified: 'true', name: '',
     iat: String(Math.floor(now / 1000) - 5), exp: String(Math.floor(now / 1000) + 3000) });
-  return env.request('apiLogin', { idToken: 't' });
+  return env.request('apiLogin', { idToken: TOKEN_FORMA });
 }
 
 test('D1. Sem sessão válida, toda chamada recebe o mesmo erro e nada é lido ou gravado', () => {
@@ -839,7 +903,7 @@ test('D5. Sem acesso da chamada, nenhuma função pública lê, grava ou devolve
   const propsAntes = JSON.stringify(env.runtime.properties);
   env.setTokenInfo(null); // tokeninfo recusa: apiLogin não confirma ninguém
   const lixo = { email: 'pedido@gmail.com', action: 'approve', role: 'ADMIN', key: 'responsavel', name: 'X',
-    recordId: 'PRZ-DEMO-0001', expectedVersion: 'v', changes: { proximosPassos: 'x', numeroProcesso: '1' }, idToken: 't' };
+    recordId: 'PRZ-DEMO-0001', expectedVersion: 'v', changes: { proximosPassos: 'x', numeroProcesso: '1' }, idToken: TOKEN_FORMA };
   for (const nome of ['apiLogin', ...PUBLIC_GUARDED]) {
     env.clearAccess();
     let res; let erro = null;
@@ -891,8 +955,20 @@ test('D8. Login com token do Google inválido recebe o erro genérico', () => {
   const now = Date.now();
   env.setTokenInfo({ aud: 'outro-cliente', iss: 'accounts.google.com', email: 'a@gmail.com', email_verified: 'true',
     iat: String(Math.floor(now / 1000) - 5), exp: String(Math.floor(now / 1000) + 3000) });
-  assert.deepStrictEqual(env.request('apiLogin', { idToken: 't' }), generico);
+  assert.deepStrictEqual(env.request('apiLogin', { idToken: TOKEN_FORMA }), generico);
   assert.strictEqual(env.spreadsheet.getSheetByName('Usuários'), null);
+});
+
+test('D9. Erro inesperado no login devolve texto fixo, sem o texto do Google (que pode trazer o ID da planilha)', () => {
+  const env = createGasRuntime({ referenceDateIso: FIXED_TODAY, seedActiveUser: false });
+  const idFalso = '1IdFalsoDaPlanilhaAbc123XYZ';
+  env.spreadsheet.getSheetByName = () => {
+    throw new Error('Service Spreadsheets failed while accessing document with id ' + idFalso + '.');
+  };
+  const res = loginAs(env, 'alguem@gmail.com');
+  assert.deepStrictEqual(res, { ok: false, code: 'SERVER_ERROR', message: 'Não foi possível concluir a entrada. Tente novamente em instantes.' });
+  assert.ok(!JSON.stringify(res).includes(idFalso));
+  assert.strictEqual(env.consoleErrors.length, 1, 'o erro original vai para o registro do Apps Script');
 });
 
 test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {

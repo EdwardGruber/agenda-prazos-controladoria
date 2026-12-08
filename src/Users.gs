@@ -26,8 +26,9 @@ function normalizeUserEmail_(email) {
   return String(email === null || email === undefined ? '' : email).trim().toLowerCase();
 }
 
+/** E-mail aceito na aba: formato simples e nunca começando como fórmula (=, +, -, @ ou apóstrofo). */
 function isValidUserEmail_(email) {
-  return email.length <= USERS_EMAIL_MAX_ && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  return email.length <= USERS_EMAIL_MAX_ && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !/^[=+\-@']/.test(email);
 }
 
 /** Texto sem acento, minúsculo e sem espaços nas pontas, para comparar o que a pessoa digitou. */

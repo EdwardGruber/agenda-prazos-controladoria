@@ -19,6 +19,12 @@ var ACCESS_PENDING_MESSAGE_ = 'Pedido enviado. Aguarde a liberação por um admi
 var ACCESS_BLOCKED_MESSAGE_ = 'Acesso não liberado. Fale com a controladoria.';
 var REQUEST_LIMIT_MESSAGE_ = 'Há muitos pedidos de acesso aguardando. Tente mais tarde ou fale com a controladoria.';
 var FORBIDDEN_MESSAGE_ = 'Seu papel na agenda não permite esta ação.';
+var LOGIN_ERROR_MESSAGE_ = 'Não foi possível concluir a entrada. Tente novamente em instantes.';
+
+/** Erro sem código do app (do Google ou do script) vai para o registro de execuções do Apps Script. */
+function logUnexpectedError_(err) {
+  if (!err || !err.appCode) console.error(err);
+}
 
 /**
  * Métodos aceitos por doPost e o papel mínimo de cada um.
@@ -74,7 +80,8 @@ function handleRequest_(bodyText) {
     CURRENT_ACCESS_ = null;
     return toPlainJson_(dispatchRequest_(bodyText));
   } catch (err) {
-    // Só o código e a mensagem; nunca a pilha.
+    // Só o código e a mensagem; nunca a pilha. As mensagens de Management.gs são para a pessoa ler.
+    logUnexpectedError_(err);
     return toPlainJson_({
       ok: false,
       code: String((err && err.appCode) || 'SERVER_ERROR'),
@@ -156,13 +163,12 @@ function apiLogin(payload) {
     if (status !== 'ATIVO' || !access.role) return { ok: false, code: 'ACCESS_BLOCKED', message: ACCESS_BLOCKED_MESSAGE_ };
     return { ok: true, session: signSession_(who.email, now), userAccess: publicAccess_(access) };
   } catch (err) {
-    // Token inválido ou não confirmado: o mesmo erro genérico de toda chamada sem sessão.
+    // Token inválido ou não confirmado (ou e-mail recusado): o mesmo erro genérico de toda chamada sem sessão.
     if (err && (err.appCode === 'AUTH_REQUIRED' || err.appCode === 'USER_INVALID')) return authRequired_();
-    return {
-      ok: false,
-      code: (err && err.appCode) || 'LOGIN_ERROR',
-      message: (err && err.message) || 'Erro inesperado ao entrar.'
-    };
+    if (err && err.appCode) return { ok: false, code: err.appCode, message: err.message || LOGIN_ERROR_MESSAGE_ };
+    // Erro do Google ou do script: o texto pode trazer o ID ou o nome da planilha, então fica só no registro.
+    logUnexpectedError_(err);
+    return { ok: false, code: 'SERVER_ERROR', message: LOGIN_ERROR_MESSAGE_ };
   }
 }
 
@@ -174,6 +180,7 @@ function apiGetAgendaData() {
   try {
     return fetchAgendaSnapshot();
   } catch (err) {
+    logUnexpectedError_(err);
     return {
       ok: false,
       code: err.appCode || 'LOAD_ERROR',
@@ -189,6 +196,7 @@ function apiSaveRecord(payload) {
   try {
     return saveRecordUpdate(payload);
   } catch (err) {
+    logUnexpectedError_(err);
     return {
       ok: false,
       code: err.appCode || 'SAVE_ERROR',
@@ -205,6 +213,7 @@ function apiEnsureStableIds() {
   try {
     return ensureStableIdsInSheet();
   } catch (err) {
+    logUnexpectedError_(err);
     return {
       ok: false,
       code: err.appCode || 'INIT_IDS_ERROR',
@@ -222,6 +231,7 @@ function apiListUsers() {
     var target = openTargetSheet_(getAgendaConfig_());
     return { ok: true, users: listUsers_(target.spreadsheet) };
   } catch (err) {
+    logUnexpectedError_(err);
     return { ok: false, code: err.appCode || 'USERS_ERROR', message: err.message || 'Erro ao ler a lista de usuários.' };
   }
 }
@@ -235,6 +245,7 @@ function apiSetUser(payload) {
     var target = openTargetSheet_(getAgendaConfig_());
     return { ok: true, users: setUser_(target.spreadsheet, access.email, payload) };
   } catch (err) {
+    logUnexpectedError_(err);
     return { ok: false, code: err.appCode || 'USERS_ERROR', message: err.message || 'Erro ao alterar a lista de usuários.' };
   }
 }

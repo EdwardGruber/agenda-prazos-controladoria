@@ -167,7 +167,8 @@ class MockSheet {
 
   getSheetId() { return this.id || 0; }
   getMaxRows() { return Math.max(1000, this.rows.length); }
-  getMaxColumns() { return Math.max(26, this.getLastColumn()); }
+  // maxColumns simula uma aba com colunas apagadas (menos colunas na grade).
+  getMaxColumns() { return this.maxColumns || Math.max(26, this.getLastColumn()); }
 
   getName() {
     return this.name;
@@ -216,6 +217,10 @@ class MockSheet {
   }
 
   getRange(startRow, startCol, numRows = 1, numCols = 1) {
+    // Como o Apps Script: faixa além da última coluna da grade erra (só conferido com maxColumns definido).
+    if (this.maxColumns && startCol + numCols - 1 > this.maxColumns) {
+      throw new Error('Exception: Those columns are out of bounds.');
+    }
     return new MockRange(this, startRow, startCol, numRows, numCols);
   }
 
@@ -254,6 +259,8 @@ function createGasRuntime(options = {}) {
     tokenInfo: null,
     htmlServiceCalls: 0,
     events: [], // ordem de flush e releaseLock, para os testes conferirem
+    consoleErrors: [], // o que o script mandou para console.error (não é impresso)
+    fetchCount: 0, // chamadas ao UrlFetchApp (cota de chamadas externas)
     spreadsheets: {}
   };
 
@@ -315,7 +322,13 @@ function createGasRuntime(options = {}) {
   loadInitialData(options.referenceDateIso);
 
   const sandbox = {
-    console,
+    // O console do script não imprime (a saída dos testes fica limpa): os erros ficam guardados.
+    console: {
+      log() {},
+      info() {},
+      warn() {},
+      error(...args) { runtime.consoleErrors.push(args); }
+    },
     Date,
     Math,
     JSON,
@@ -444,6 +457,7 @@ function createGasRuntime(options = {}) {
     UrlFetchApp: {
       // Só o tokeninfo do Google existe; sem resposta definida, responde HTTP 400.
       fetch(url) {
+        runtime.fetchCount++;
         if (url !== 'https://oauth2.googleapis.com/tokeninfo') throw new Error('URL não prevista no demo: ' + url);
         const info = runtime.tokenInfo;
         return {
@@ -592,6 +606,7 @@ function createGasRuntime(options = {}) {
     api: sandbox,
     usersRows,
     events: runtime.events,
+    consoleErrors: runtime.consoleErrors,
     putUserRow,
     request,
     // Como no começo de uma execução do Apps Script: nenhum acesso da chamada.

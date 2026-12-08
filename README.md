@@ -26,6 +26,8 @@ A consulta e a gravação precisam de internet. A sessão dura 30 dias e fica gu
 
 **Cuidado com outros sites na mesma conta do GitHub.** O navegador guarda a sessão por endereço de origem, e todos os sites do GitHub Pages desta conta (`https://edwardgruber.github.io/<outro-repositório>/`) têm a mesma origem. Um site desses com código de terceiros conseguiria ler a sessão da agenda. Enquanto a agenda estiver nesse endereço, não publique outro site do Pages nesta conta com scripts de fora, e apague os de teste. A saída definitiva, se for preciso, é dar à agenda um domínio próprio.
 
+**Cota de chamadas ao Google no login.** Cada tentativa de entrar faz uma chamada do servidor ao Google para conferir o token, e essas chamadas gastam a cota diária de chamadas externas da conta dona do script. Uma enxurrada de tentativas falsas poderia esgotar a cota e impedir novas entradas naquele dia; quem já está com a sessão aberta continua usando a agenda normalmente. Token sem a forma de um token do Google (três partes separadas por ponto, até 4.096 caracteres) é recusado antes da chamada e não gasta cota.
+
 Para conferir a versão estática local, execute `npm run build:pages` e `python -m http.server 8080 --bind 127.0.0.1 --directory dist`. Acesse `http://localhost:8080`. Sem as variáveis, a tela de login mostra só o aviso de configuração, sem o botão do Google. Para entrar de verdade, defina `GOOGLE_CLIENT_ID` e `APPS_SCRIPT_WEBAPP_URL` no ambiente antes do build. Para explorar com dados fictícios, use `npm start` conforme a seção 1.
 
 ### Virada para o login próprio, sem parada
@@ -34,7 +36,11 @@ Vale para quem já usa a agenda no modelo antigo (cada pessoa com a planilha com
 
 1. Envie o código novo de `src/` ao Apps Script (`npm run clasp:push`) e crie as propriedades `ADMIN_EMAILS`, `GOOGLE_CLIENT_ID` e `SESSION_SECRET` (passo C da seção 3). Não mexa nas implantações existentes.
 2. Publique a implantação nova em **Implantar → Nova implantação → App da Web** (passo D da seção 3); nunca por **Gerenciar implantações → Editar** numa implantação antiga. Grave o endereço `.../exec` dela na variável `APPS_SCRIPT_WEBAPP_URL` do GitHub e confira que a variável `GOOGLE_CLIENT_ID` tem o mesmo ID do cliente da propriedade do script.
-3. Cadastre quem já usa a agenda, antes de trocar a interface. Enquanto a tela de consentimento estiver em teste, só entra quem está na lista de usuários de teste do Google Cloud, como hoje. Entre como administrador numa cópia local da versão instalável (as duas variáveis no ambiente, `npm run build:pages` e `http://localhost:8080`, com essa origem autorizada no ID do cliente) e use a tela de usuários, ou digite as linhas direto na planilha, numa aba **Usuários** com o cabeçalho exato `E-mail | Nome | Papel | Situação | Pedido em | Decidido por | Decidido em` (Papel `Leitor` ou `Editor`, Situação `Ativo`). Não há importação automática da lista de compartilhamento da planilha.
+3. Cadastre quem já usa a agenda, antes de trocar a interface. Enquanto a tela de consentimento estiver em teste, só entra quem está na lista de usuários de teste do Google Cloud, como hoje. Entre como administrador numa cópia local da versão instalável (as duas variáveis no ambiente, `npm run build:pages` e `http://localhost:8080`, com essa origem autorizada no ID do cliente) e use a tela de usuários, ou digite as linhas direto na planilha, numa aba **Usuários** com o cabeçalho exato `E-mail | Nome | Papel | Situação | Pedido em | Decidido por | Decidido em` (Papel `Leitor` ou `Editor`, Situação `Ativo`). Não há importação automática da lista de compartilhamento da planilha. Use essa cópia local como ensaio com a planilha real e confira, antes de seguir:
+   - o primeiro pedido de acesso (uma conta de teste fora da lista) cria a aba **Usuários** com o cabeçalho certo e uma linha Pendente;
+   - uma conta do Google cujo nome comece com `=` fica gravada como texto na coluna Nome, e não vira fórmula;
+   - aprovar o pedido libera a entrada na chamada seguinte, e bloquear a pessoa a tira da agenda na chamada seguinte;
+   - uma gravação feita pelo app aparece na aba **Histórico da Agenda** com o e-mail de quem gravou.
 4. Publique a interface nova no GitHub Pages (passo 6 acima). Na mesma hora, deixe a tela de consentimento do Google Cloud só com os escopos de identidade e publique-a em produção (passo 2 acima); até aqui, a interface antiga ainda pedia os escopos da planilha. Avise a equipe do endereço.
 5. Arquive as implantações antigas em **Implantar → Gerenciar implantações**, inclusive a **Executável da API**, e tire o compartilhamento individual da planilha (ver seção 2).
 
@@ -191,6 +197,7 @@ Opção 2 (vincular a um projeto já criado):
 
 - A aba **Usuários** (E-mail, Nome, Papel, Situação, Pedido em, Decidido por, Decidido em) é criada pelo app no primeiro pedido de acesso. Quem está em `ADMIN_EMAILS` é sempre administrador.
 - Quem entra com o Google e não está na lista vira um pedido de acesso e vê "Pedido enviado. Aguarde a liberação por um administrador." Há no máximo 50 pedidos pendentes e um por e-mail.
+- Com a fila de 50 pedidos pendentes cheia, quem entra pela primeira vez vê "Há muitos pedidos de acesso aguardando. Tente mais tarde ou fale com a controladoria." até um administrador aprovar ou recusar pedidos; o **Adicionar** da tela Usuários continua funcionando.
 - O administrador aprova como Leitor ou Editor, recusa, troca o papel, bloqueia ou reativa, pela tela **Usuários** (ver "Como usar a agenda"). Recusar deixa a linha como Bloqueado (o e-mail não pede de novo), e quem está bloqueado vê "Acesso não liberado. Fale com a controladoria." O administrador não altera o próprio acesso nem o dos administradores fixos. O app não apaga usuário: apagar a linha é feito pelo dono, direto na planilha.
 - O papel e o bloqueio valem na chamada seguinte: a aba é relida a cada chamada. O histórico grava o e-mail da sessão.
 

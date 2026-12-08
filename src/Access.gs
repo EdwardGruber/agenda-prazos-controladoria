@@ -10,6 +10,7 @@
 
 var SESSION_DAYS = 30;
 var ID_TOKEN_MAX_AGE_SECONDS = 600;
+var ID_TOKEN_MAX_LENGTH = 4096;
 var SESSION_SECRET_MIN_LENGTH = 32;
 var GOOGLE_TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
 var GOOGLE_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
@@ -74,19 +75,25 @@ function readSession_(token, nowMs) {
  * Devolve { email, name }; AUTH_REQUIRED se inválido, CONFIG_ERROR se faltar propriedade.
  */
 function verifyGoogleIdToken_(idToken, nowMs) {
-  var clientId = PropertiesService.getScriptProperties().getProperty('GOOGLE_CLIENT_ID');
+  var clientId = String(PropertiesService.getScriptProperties().getProperty('GOOGLE_CLIENT_ID') || '').trim();
   if (!clientId) {
     throw createAppError('CONFIG_ERROR', 'GOOGLE_CLIENT_ID ausente nas Propriedades do script.');
   }
   var invalid = function () {
     return createAppError('AUTH_REQUIRED', 'Não foi possível confirmar o login com o Google. Entre de novo.');
   };
+  // Lixo não gasta a cota de chamadas externas do escritório: só vai ao Google o que tem a forma
+  // de um token (três partes base64url separadas por ponto) e cabe no limite de tamanho.
+  if (typeof idToken !== 'string' || idToken.length > ID_TOKEN_MAX_LENGTH ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(idToken)) {
+    throw invalid();
+  }
 
   var info = null;
   try {
     var response = UrlFetchApp.fetch(GOOGLE_TOKENINFO_URL, {
       method: 'post',
-      payload: { id_token: String(idToken || '') },
+      payload: { id_token: idToken },
       muteHttpExceptions: true
     });
     if (response.getResponseCode() !== 200) throw invalid();

@@ -1,11 +1,11 @@
 ---
 name: agenda-interface
-description: "Regras do front-end da Agenda de Prazos (src/Index.html, src/Styles.html, src/AppScript.html e pages/): tokens de cor e fonte, os três transportes do callServer, limites do HtmlService do Apps Script, o build do GitHub Pages, segurança do DOM, as funções de prazo que não se tocam, movimento reduzido e como fechar uma mudança. Use ao criar, alterar, remover ou auditar qualquer parte da interface deste projeto."
+description: "Regras do front-end da Agenda de Prazos (src/Index.html, src/Styles.html, src/AppScript.html e pages/): tokens de cor e fonte, os três transportes do callServer, limites das chamadas ao servidor, o build do GitHub Pages, segurança do DOM, as funções de prazo que não se tocam, movimento reduzido e como fechar uma mudança. Use ao criar, alterar, remover ou auditar qualquer parte da interface deste projeto."
 ---
 
 # Interface da Agenda de Prazos
 
-A interface é uma página só, escrita à mão em HTML, CSS e JavaScript, sem framework, biblioteca ou empacotador. A mesma página roda de três jeitos: dentro do Apps Script, no GitHub Pages (versão instalável) e na demonstração local com dados fictícios. Toda mudança tem de funcionar nos três.
+A interface é uma página só, escrita à mão em HTML, CSS e JavaScript, sem framework, biblioteca ou empacotador. A mesma página roda no GitHub Pages (versão instalável, a única em produção) e na demonstração local com dados fictícios; o `callServer` ainda tem o ramo do Apps Script (ver "Os três transportes"). Toda mudança tem de funcionar nos dois.
 
 ## Arquivos
 
@@ -60,19 +60,21 @@ Layout escolhido pelo usuário (L1): mudar a estrutura é decisão dele. O desen
 2. **Apps Script:** `google.script.run.withSuccessHandler(...).withFailureHandler(...)`. Em produção não existe mais (o `doGet` não serve página); o ramo continua no `callServer` porque a demonstração local o imita.
 3. **Demonstração local:** `local-demo/server.js` imita o `google.script.run` e só aceita os métodos da lista `RPC_METHODS`: `apiGetAgendaData`, `apiSaveRecord`, `apiEnsureStableIds`, `apiCreateRecord`, `apiChangeOption`, `apiListUsers`, `apiSetUser`. O perfil do demo (`/api/demo/set-role`) é `ADMIN`, `EDITOR` ou `VIEWER`.
 
-Chame só funções que já existem nos três. Função nova de servidor é mudança fora do front-end (servidor, lista `allowed`, `gas-runtime.js` e testes): pare e devolva ao agente principal.
+Chame só funções que já existem nos três. Função nova de servidor é mudança fora do front-end (servidor e a lista `API_METHODS_` do `src/Code.gs`, a lista `RPC_METHODS` do `local-demo/server.js`, a lista `allowed` do teste "só métodos de servidor existentes" em `tests/interface.test.js`, `gas-runtime.js` e testes): pare e devolva ao agente principal.
 
-## Limites do HtmlService
+A demonstração local (`/api/rpc`) chama as funções do servidor direto, com o perfil escolhido em `/api/demo/set-role`: ela não passa pela sessão nem pela triagem do `doPost` (método, sessão e papel). Quem cobre esse caminho são os testes D de `tests/run-tests.js`, que chamam o servidor como a versão instalável.
 
-- A página roda dentro de um IFRAME do Google. Link que sai do app usa `target="_top"` ou `target="_blank"`.
+## Limites das chamadas ao servidor
+
+- A versão publicada não usa mais o HtmlService nem o `google.script.run`: a página é servida pelo GitHub Pages, fora de IFRAME do Google, e conversa com o Web App por `fetch` (`pages/access.js`). Só a demonstração local imita o `google.script.run`, por uma ponte que repassa cada chamada ao `/api/rpc`.
 - Recurso externo só por HTTPS. Hoje há só o Google Fonts e, no Pages, o script do Google Identity Services.
-- Parâmetros do `google.script.run`: tipos simples, objetos e arrays. Nunca `Date`, função ou elemento do DOM (só um `<form>`). Datas viajam como texto ISO (`aaaa-mm-dd`), como o app já faz.
-- No máximo 10 chamadas simultâneas ao `google.script.run`. Não dispare chamadas em laço.
+- Parâmetros e respostas viajam em JSON: tipos simples, objetos e arrays. Nunca `Date`, função ou elemento do DOM. Datas viajam como texto ISO (`aaaa-mm-dd`), como o app já faz.
+- Cada chamada é uma execução do Apps Script na cota da conta dona do script. Não dispare chamadas em laço.
 - Toda chamada trata a falha: o padrão do app é rejeitar com `Error` e avisar com `showToast` ou `showGlobalAlert`.
 
 ## Build do GitHub Pages
 
-O `pages/build.js` troca literalmente quatro marcadores do `src/Index.html`: `<?!= include('Styles'); ?>`, `<body>`, `<div class="topbar-actions">` (onde entra o botão Sair, `id="logout"`) e `<?!= include('AppScript'); ?>`. Ele falha se sobrar `<?` ou faltar `id="logout"`. Nenhum teste do `npm test` cobre o build nem a marcação: um marcador quebrado só apareceria no fluxo do GitHub, depois do push. Por isso, mudar um desses marcadores é mudar o build (decisão do usuário), e qualquer mudança no `src/Index.html` ou em `pages/` se confere também com `npm run build:pages` (seção "Fechar uma mudança"). Nunca edite `dist/`: é gerado pelo build.
+O `pages/build.js` troca literalmente quatro marcadores do `src/Index.html`: `<?!= include('Styles'); ?>`, `<body>`, `<div class="topbar-actions">` (onde entra o botão Sair, `id="logout"`) e `<?!= include('AppScript'); ?>`. Ele falha se sobrar `<?` ou faltar `id="logout"`. O `npm test` cobre só partes disso: `buildConfig` e `configScript` (em `tests/pages.test.js`) e a presença de cada marcador uma única vez no `src/Index.html` (teste "marcadores do build presentes uma vez", em `tests/interface.test.js`); a troca dos marcadores e as duas conferências finais só rodam no build, e uma falha nelas só apareceria no fluxo do GitHub, depois do push. Por isso, mudar um desses marcadores é mudar o build (decisão do usuário), e qualquer mudança no `src/Index.html` ou em `pages/` se confere também com `npm run build:pages` (seção "Fechar uma mudança"). Nunca edite `dist/`: é gerado pelo build.
 
 O `pages/sw.js` só trata navegação e não guarda nada em cache. Sem rede, mostra uma página em pt-BR que pede conexão. Uma agenda aberta com dados velhos poderia mostrar um prazo que já mudou.
 
@@ -101,7 +103,7 @@ As quebras de layout são 1240, 980 e 720 px (`@media (max-width: ...)`). Confir
 
 ## Fechar uma mudança
 
-1. `npm test` passando (regra 6 do `CLAUDE.md`). Ele cobre funções do `AppScript.html` e o `pages/access.js`, mas não a marcação, o CSS nem o build.
+1. `npm test` passando (regra 6 do `CLAUDE.md`). Ele cobre funções do `AppScript.html`, partes do CSS e da marcação (`tests/interface.test.js`), o `pages/access.js` e a configuração do build (`tests/pages.test.js`), mas não a página montada pelo build.
 2. Se mexeu no `src/Index.html` ou em `pages/`: `npm run build:pages` termina com "Agenda gerada em dist/".
 3. Se mudou o comportamento para quem usa a agenda, atualizar o `README.md` na mesma passagem.
 4. Entregar o resumo do diff: arquivo, o que mudou e por quê.
