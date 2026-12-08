@@ -407,7 +407,7 @@ test('10. Servidor demo local responde HTML com banner visível e endpoints RPC 
     const htmlRes = await httpReq('GET', '/');
     assert.strictEqual(htmlRes.status, 200);
     assert.ok(htmlRes.body.includes('Modo Demonstração Local'));
-    assert.ok(htmlRes.body.includes('Agenda de Prazos — Controladoria'));
+    assert.ok(htmlRes.body.includes('Hub Mariane S. Volpato — Agenda de prazos'));
 
     const loadRes = await httpReq('POST', '/api/rpc', { method: 'apiGetAgendaData' });
     const loadJson = JSON.parse(loadRes.body);

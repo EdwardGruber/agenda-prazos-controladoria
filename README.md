@@ -1,4 +1,4 @@
-# Agenda de Prazos — Controladoria (Direito Bancário)
+# Hub Mariane S. Volpato — Agenda de prazos
 
 Aplicação web em **Google Apps Script + HTML/CSS/JavaScript** conectada ao **Google Planilhas**, organizada para desenvolvimento local com **clasp** e **Git**.
 
@@ -30,6 +30,18 @@ Para conferir a versão estática local, execute `npm run build:pages` e `python
 
 No mesmo projeto Google Cloud do login, ative **Google Sheets API**. O manifesto já declara o serviço avançado Sheets v4. Atualize o projeto Apps Script com os arquivos de `src/`, incluindo `Management.gs` e `appsscript.json`. Em **Implantar → Gerenciar implantações**, edite o **Executável da API** existente e selecione **Nova versão → Implantar** para manter o mesmo identificador. Publique a interface pelo fluxo GitHub Pages. A planilha atual e os IDs existentes podem ser usados diretamente.
 
+### Como usar a agenda
+
+- **Hoje** mostra a pauta da data consultada, em fichas agrupadas: pendentes de conferência, fatais no dia e juntadas no dia, nessa ordem. As setas e o calendário da barra do topo trocam a data; quando a data não é hoje, aparece **Voltar para hoje**.
+- **Agenda** mostra a carteira inteira, com as mesmas fichas e o grupo **Demais prazos**.
+- **Painel** reúne os gráficos, em barras simples, com o dia da data consultada em dourado. Clicar num responsável, numa prioridade, num tribunal ou no Protocolado aplica o filtro e abre a Agenda; clicar num dia da linha do tempo (ou chegar a ele com Tab e apertar Enter) muda a data consultada e abre Hoje. O ranking da equipe marca quem tem **Mais prazos**.
+- Os **contadores em anel** (pendentes, fatais e juntadas) mostram quanto cada grupo representa da pauta do dia. Clicar num contador mostra só aquele grupo; clicar de novo desfaz.
+- **Filtrar esta lista** procura pelo número do processo (com ou sem pontuação) ou pelo cliente. O botão **Filtros** abre os filtros por responsável, tribunal, priorização, tipo e Protocolado; os filtros ativos aparecem como etiquetas que se removem com um clique. Os filtros só valem na sua tela.
+- A **busca rápida** abre com Ctrl+K (Cmd+K no Mac), com a tecla "/" ou pelo botão **Buscar**. Ela procura em toda a carteira já carregada, sem consultar a planilha de novo, e mostra até 8 prazos (se houver mais, oferece abrir a Agenda já filtrada). As setas escolhem, Enter abre o prazo e Esc fecha. Também tem atalhos para Hoje, Agenda, Painel, Novo prazo (para quem edita) e Atualizar.
+- O nome do cliente abre o detalhe do prazo. Na ficha, o botão Protocolado grava com um clique e "Próximos passos" pode ser escrito ali mesmo, com revisão antes de gravar (para quem edita).
+- O rodapé da barra lateral mostra o acesso, a hora da última consulta ("Consultado às 15:05"), Gerenciar listas, Inicializar IDs estáveis e Sair. No celular, a barra do rodapé traz Hoje, Agenda, Painel e **Mais**, que abre essas opções.
+- O app não recarrega sozinho: **Atualizar** consulta a planilha de novo. A linha dourada no alto da tela aparece enquanto o app conversa com a planilha.
+
 ## Estrutura do projeto
 
 ```text
@@ -41,7 +53,7 @@ agenda-prazos-controladoria/
 │   ├── SheetRepository.gs                 # Acesso ao Google Planilhas, permissões, ID estável (Q) e gravação seletiva
 │   ├── Code.gs                            # Entrypoint Web App (doGet + endpoints google.script.run)
 │   ├── Index.html                         # Interface desktop de consulta, filtros e edição
-│   ├── Styles.html                        # Estilos da tabela, badges, modal e banner de demonstração
+│   ├── Styles.html                        # Estilos das fichas, selos, gaveta, busca rápida e banner de demonstração
 │   └── AppScript.html                     # Lógica de interface, filtros locais e confirmação antes de gravar
 ├── local-demo/
 │   ├── gas-runtime.js                     # Simulador fiel do runtime Apps Script para testes e demo local
@@ -50,7 +62,11 @@ agenda-prazos-controladoria/
 │   ├── agenda-controladoria-exemplo.csv   # Planilha fictícia (colunas A a P) pronta para importar no Google Planilhas
 │   └── mock-records.js                    # Massa fictícia de direito bancário usada no demo e nos testes
 ├── tests/
-│   └── run-tests.js                       # Testes automatizados ponta a ponta
+│   ├── run-tests.js                       # Testes automatizados ponta a ponta
+│   ├── pages.test.js                      # Teste da versão instalável (GitHub Pages)
+│   ├── interface.test.js                  # Testes da interface: funções da tela, CSS e marcação
+│   ├── front-loader.js                    # Lê src/ e extrai funções do AppScript.html para os testes
+│   └── fixtures/protected-front-functions.json  # Impressão digital das funções de prazo, que não podem mudar sem o usuário
 ├── conserto/                              # Pontes da revisão por três modelos (Gemini via agy, GPT via Codex CLI)
 ├── .claude/agents/                        # Agentes do conserto (revisor, revisor-gemini, revisor-gpt, consertador) e o arquiteto do front-end
 ├── .claude/skills/                        # Skills de front-end do arquiteto (três do projeto e cinco de fora, com ORIGEM.md)
@@ -153,5 +169,6 @@ Opção 2 (vincular a um projeto já criado):
 - **Identificador estável (`ID_CONTROLE_APP`):** suporta múltiplos prazos do mesmo processo e reordenações da planilha sem gravar na linha errada.
 - **Controle de concorrência:** utiliza `LockService` e verificação de versão do registro antes de gravar; se outro colega alterou a linha, o salvamento é interrompido com alerta de conflito e botão para recarregar os dados atuais.
 - **Segurança de credenciais:** `.clasp.json`, `.clasprc.json`, `.env*` e arquivos `.xlsx` estão bloqueados no `.gitignore`.
-- **Dias úteis até a data fatal:** abaixo da data fatal, a tabela mostra quantos dias úteis faltam a partir da data consultada (só para prazos ainda não protocolados) e avisa quando a data fatal cai em sábado, domingo ou feriado nacional. Entram os feriados nacionais fixos, o Carnaval (segunda e terça), a Sexta-feira Santa e o Corpus Christi, calculados pela data da Páscoa. **Feriados estaduais e municipais e o recesso forense não entram**: a contagem é uma referência e não substitui a conferência do prazo.
-- **Conferência do número CNJ:** quando o número do processo tem 20 dígitos, o app confere o dígito verificador (Resolução CNJ 65/2008). Se não conferir, a tabela mostra "Confira o nº CNJ". No formulário, um número válido mostra o tribunal identificado pelos segmentos J.TR, com botões para formatar o número e preencher o tribunal. Esses avisos nunca impedem o salvamento, e números em formato atípico não são conferidos.
+- **Dias úteis até a data fatal:** abaixo da data fatal, a ficha mostra quantos dias úteis faltam a partir da data consultada (só para prazos ainda não protocolados) e avisa quando a data fatal cai em sábado, domingo ou feriado nacional. Entram os feriados nacionais fixos, o Carnaval (segunda e terça), a Sexta-feira Santa e o Corpus Christi, calculados pela data da Páscoa. **Feriados estaduais e municipais e o recesso forense não entram**: a contagem é uma referência e não substitui a conferência do prazo.
+- **Conferência do número CNJ:** quando o número do processo tem 20 dígitos, o app confere o dígito verificador (Resolução CNJ 65/2008). Se não conferir, a ficha mostra "Confira o nº CNJ". No formulário, um número válido mostra o tribunal identificado pelos segmentos J.TR, com botões para formatar o número e preencher o tribunal. Esses avisos nunca impedem o salvamento, e números em formato atípico não são conferidos.
+- **Avisos de erro, teclado e movimento:** os avisos de erro ficam na tela até a pessoa clicar em **Fechar** (os de confirmação somem sozinhos). O detalhe do processo abre com o foco no título; Tab e Shift+Tab circulam só dentro dele, Esc fecha e o foco volta ao botão que o abriu (ou à lista, se o prazo saiu dela depois de salvar). A busca rápida, os filtros e o "Mais" do celular também fecham com Esc e devolvem o foco. Quem só lê vê no detalhe os mesmos campos, como texto. Com "reduzir movimento" ligado no sistema, nada anima e a tela não rola suavemente.

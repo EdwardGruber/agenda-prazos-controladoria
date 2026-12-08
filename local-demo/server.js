@@ -65,7 +65,9 @@ window.google = {
 };
 </script>`;
 
-  html = html.replace("<?!= include('Styles'); ?>", styles);
+  // A mesma linha de viewport que o build do Pages põe, para conferir o celular na demonstração.
+  const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">\n';
+  html = html.replace("<?!= include('Styles'); ?>", () => viewport + styles);
   html = html.replace("<?!= include('AppScript'); ?>", localBridgeScript + '\n' + appScript);
   return html;
 }
@@ -183,7 +185,7 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => {
     console.log('');
     console.log('==============================================================');
-    console.log('  Agenda de Prazos — Controladoria (MODO DEMONSTRAÇÃO LOCAL)');
+    console.log('  Hub Mariane S. Volpato — Agenda de prazos (MODO DEMONSTRAÇÃO LOCAL)');
     console.log(`  Acesse no navegador: http://${HOST}:${PORT}`);
     console.log('  Dados 100% fictícios em memória. Ctrl+C para encerrar.');
     console.log('==============================================================');

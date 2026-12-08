@@ -7,7 +7,7 @@ function doGet() {
   var template = HtmlService.createTemplateFromFile('Index');
   return template
     .evaluate()
-    .setTitle('Agenda de Prazos — Controladoria')
+    .setTitle('Hub Mariane S. Volpato — Agenda de prazos')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 

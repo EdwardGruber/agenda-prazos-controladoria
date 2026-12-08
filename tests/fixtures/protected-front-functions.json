@@ -1,0 +1,25 @@
+{
+  "_origem": "src/AppScript.html do main (fe9625d); SHA-256 do texto de cada função, com fim de linha LF",
+  "funcoes": {
+    "easterSundayUtc": "8ad634ab8f1093a30a62aec77e800d358a22ac29204a21d55e6727030f45f50f",
+    "nationalHolidaysForYear": "8fdedc11514bc419e43e3340bf7620c1460f5559d042d26279336cd8e8eb861b",
+    "nationalHolidayName": "48f767b74c0083ea98f6e0f90a24104747674d4b41ab5e6c98b7a099d6df8152",
+    "isBusinessDayIso": "716682932106a1ae343f07f9fd48fef9f30cf0eb26eadd7ec153c0a6d0716aa3",
+    "businessDaysBetween": "edced8292e5eb3606bd5e414f956d4b16a0f42c28d1c6d2774180bf225c5307c",
+    "nonBusinessDayReason": "87452e332bdd332f5055daf6128ce20aecd955f486b72be2c602570002cdcb22",
+    "renderFatalCountdownHtml": "6c10207cc391d66d5cf383e4e963389c12794af5957adf05f9fc720793aa35f7",
+    "classifyForDate": "6966d8e63df09f9afc5780b82c9c84d5831b54a602a7e164ba9bf93f75bf494e",
+    "sortRecords": "0795416f0824a44d4efabb2ce74bfc117aeb2c6790812be1ee3007452972ab62",
+    "isProtocoladoSim": "6d732e6b28e7f5c227de7ff2d455173834caccfb6b036d45c22fba164a0c9115",
+    "isProtocoladoNao": "19e5e516aa0d65983685cef8cd6c6ef1a2861dae12b69d66e40a7bc75a3f4b6e",
+    "isCompleteRecord": "964f2cd3ac11e3c4c94ecf4d1306e70c25d43e29426271ebe9433a89dc8d80ac",
+    "renderAttentionBadgesHtml": "5dcb889c92485da5af5cd7a782b59a68830c7b8392b16d867fe4686f059262ee",
+    "updateFieldHints": "a34d1f2515e113a5a2a05927144fbe24f510a0da3867a8605a8a7f1f2dd4cf1b",
+    "priorityClass": "8b5f52233c5187b45e594011c3c2fc2731b95c51bf5f4cec6acc5826cb50cfd9",
+    "rowPriorityClass": "9a0fc8eca0aaa5c4a0c0c3194f544a0ca41181372fa93eef76f3d473509f1555",
+    "isValidCnj": "e8fd3fdab28426bd33205de2908b2f587cdb9c9bbf502f763067aa45c58a7b97",
+    "formatCnj": "89fae6c54a0d5dbca0eb8168574df8929e322de2b2fe619c013b44db0abb08c9",
+    "tribunalFromCnj": "f692a44ce4c8b62111bc4436f13bd83e67c97ee6806cf97f4991faabf4f61204",
+    "describeCnj": "275aca97d78b57a2e8c7833826874e4dcb2c4705b4ac8efc81eea2fe1af668bf"
+  }
+}
