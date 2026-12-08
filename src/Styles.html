@@ -2561,7 +2561,8 @@
     overflow: hidden;
   }
 
-  #catalogDialog::backdrop {
+  #catalogDialog::backdrop,
+  #usersDialog::backdrop {
     background: rgba(0, 0, 0, 0.3);
   }
 
@@ -2628,6 +2629,183 @@
     font-size: 12.5px;
     color: var(--text-secondary);
     font-weight: 600;
+  }
+
+  /* ==================== Tela de usuários (#usersDialog, só para administradores) ==================== */
+  /* Botão "Usuários" no rodapé da barra lateral: o aviso de pedidos fica na segunda linha, em dourado */
+  .btn-users {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .users-requests {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--sidebar-active);   /* 6,80:1 sobre --sidebar-bg */
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Mesma janela da "Gerenciar listas", mais larga; cabeçalho e rodapé fixos, só o meio rola */
+  #usersDialog {
+    width: min(42rem, 94vw);
+    max-height: 86vh;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 0;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+  }
+
+  #usersDialog .catalog-shell { max-height: 86vh; }
+
+  .users-body {
+    gap: 18px;
+    overscroll-behavior: contain;
+  }
+
+  .users-add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: end;
+  }
+
+  .field-group input[aria-invalid="true"] {
+    border-color: var(--danger-text);
+  }
+
+  .users-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .users-section-title {
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .users-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+  }
+
+  .users-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .users-row:last-child { border-bottom: none; }
+
+  .users-who {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .users-email {
+    font-size: 13.5px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .users-meta,
+  .users-note {
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .users-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* Confirmação de Recusar e Bloquear, e escolha do papel: o mesmo quadro da confirmação antes de gravar */
+  .users-step {
+    flex: 1 1 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    background: var(--brand-soft);
+    border: 1px solid var(--accent-ring);
+    border-left: 3px solid var(--brand);
+    border-radius: var(--radius-control);
+  }
+
+  .users-step-text {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .users-step .users-actions {
+    justify-content: flex-end;
+  }
+
+  .users-step-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .users-step-row .field-group {
+    flex: 0 1 200px;
+    min-width: 0;
+  }
+
+  .users-empty {
+    padding: 10px 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .users-footer {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+  }
+
+  .users-status {
+    margin: 0;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .users-status.is-error {
+    color: var(--danger-text);
   }
 
   /* ==================== Toast ==================== */
@@ -2996,6 +3174,11 @@
     }
     .edit-grid .span-2, .readonly-grid .span-2 { grid-column: span 1; }
     .donut-layout { flex-direction: column; align-items: flex-start; }
+
+    /* Tela de usuários: o e-mail ocupa a linha inteira; papel e Adicionar ficam lado a lado embaixo */
+    .users-add { grid-template-columns: minmax(0, 1fr) auto; }
+    .users-add .field-group:first-child { grid-column: 1 / -1; }
+    .users-footer { padding: 12px 16px; }
 
     /* Fichas empilham os campos */
     .ficha { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 12px 16px; }

@@ -51,7 +51,13 @@ O manifesto declara o serviço avançado Sheets v4, que roda com a conta do dono
 - **Filtrar esta lista** procura pelo número do processo (com ou sem pontuação) ou pelo cliente. O botão **Filtros** abre os filtros por responsável, tribunal, priorização, tipo e Protocolado; os filtros ativos aparecem como etiquetas que se removem com um clique. Os filtros só valem na sua tela.
 - A **busca rápida** abre com Ctrl+K (Cmd+K no Mac), com a tecla "/" ou pelo botão **Buscar**. Ela procura em toda a carteira já carregada, sem consultar a planilha de novo, e mostra até 8 prazos (se houver mais, oferece abrir a Agenda já filtrada). As setas escolhem, Enter abre o prazo e Esc fecha. Também tem atalhos para Hoje, Agenda, Painel, Novo prazo (para quem edita) e Atualizar.
 - O nome do cliente abre o detalhe do prazo. Na ficha, o botão Protocolado grava com um clique e "Próximos passos" pode ser escrito ali mesmo, com revisão antes de gravar (para quem edita).
-- O rodapé da barra lateral mostra o acesso, a hora da última consulta ("Consultado às 15:05"), Gerenciar listas, Inicializar IDs estáveis e Sair. No celular, a barra do rodapé traz Hoje, Agenda, Painel e **Mais**, que abre essas opções.
+- O rodapé da barra lateral mostra o acesso (Somente leitura, Edição ou Administração), a hora da última consulta ("Consultado às 15:05"), Gerenciar listas, Inicializar IDs estáveis, **Usuários** (só para administradores) e Sair. No celular, a barra do rodapé traz Hoje, Agenda, Painel e **Mais**, que abre essas opções.
+- **Usuários** só existe para quem é administrador: para leitores e editores, o botão e a tela nem aparecem na página. Quando há pedidos aguardando, o botão mostra **Pedidos de acesso (N)**; o número é o da última consulta e se refaz a cada ação na tela. A tela tem três seções:
+  - **Pedidos de acesso**: **Aprovar como Leitor** ou **Aprovar como Editor** libera a entrada na hora; **Recusar** pede confirmação e deixa o e-mail como bloqueado, e a pessoa vê "Acesso não liberado. Fale com a controladoria." e não consegue pedir de novo.
+  - **Ativos**: **Alterar papel** troca entre Leitor, Editor e Administrador; **Bloquear** pede confirmação, e a pessoa perde o acesso na próxima consulta ou gravação.
+  - **Bloqueados**: **Reativar** devolve o acesso com o papel escolhido (a tela sugere o que a pessoa tinha).
+  - No alto, **Adicionar** cadastra um e-mail já ativo, com o papel escolhido (começa em Leitor), para a pessoa entrar sem pedir. Se o servidor recusar (e-mail inválido ou já na lista), a mensagem aparece no rodapé da tela.
+  - A sua própria linha e a dos administradores fixos (`ADMIN_EMAILS`) aparecem sem botões, com o motivo escrito. Esc fecha a tela ou, numa confirmação, só volta um passo. O app não apaga ninguém (ver "Papéis e pedido de acesso").
 - O app não recarrega sozinho: **Atualizar** consulta a planilha de novo. A linha dourada no alto da tela aparece enquanto o app conversa com a planilha.
 
 ## Estrutura do projeto
@@ -108,7 +114,7 @@ npm start
 Abra **`http://127.0.0.1:3000`** no navegador.
 
 A barra superior laranja (**MODO DEMONSTRAÇÃO LOCAL**) deixa explícito que a tela usa dados fictícios em memória e oferece controles rápidos para testar antes de conectar a conta do escritório:
-- Alternar perfil simulado entre **Editor (Controladoria)** e **Somente leitura (Consulta)**;
+- Alternar perfil simulado entre **Administrador (Gestão de usuários)**, **Editor (Controladoria)** e **Somente leitura (Consulta)**. O demo abre com um pedido de acesso fictício (Maria Exemplo), para testar a tela **Usuários** como administrador;
 - **Reordenar planilha** (simula ordenação feita por um colega enquanto você está com um registro aberto);
 - **Simular edição de colega** (força conflito de edição simultânea para testar o aviso e o recarregamento);
 - **Resetar demo** para restaurar os dados fictícios iniciais.
@@ -185,7 +191,7 @@ Opção 2 (vincular a um projeto já criado):
 
 - A aba **Usuários** (E-mail, Nome, Papel, Situação, Pedido em, Decidido por, Decidido em) é criada pelo app no primeiro pedido de acesso. Quem está em `ADMIN_EMAILS` é sempre administrador.
 - Quem entra com o Google e não está na lista vira um pedido de acesso e vê "Pedido enviado. Aguarde a liberação por um administrador." Há no máximo 50 pedidos pendentes e um por e-mail.
-- O administrador aprova como Leitor ou Editor, recusa, troca o papel, bloqueia ou reativa. Recusar deixa a linha como Bloqueado (o e-mail não pede de novo), e quem está bloqueado vê "Acesso não liberado. Fale com a controladoria." O administrador não altera o próprio acesso nem o dos administradores fixos. O app não apaga usuário: apagar a linha é feito pelo dono, direto na planilha.
+- O administrador aprova como Leitor ou Editor, recusa, troca o papel, bloqueia ou reativa, pela tela **Usuários** (ver "Como usar a agenda"). Recusar deixa a linha como Bloqueado (o e-mail não pede de novo), e quem está bloqueado vê "Acesso não liberado. Fale com a controladoria." O administrador não altera o próprio acesso nem o dos administradores fixos. O app não apaga usuário: apagar a linha é feito pelo dono, direto na planilha.
 - O papel e o bloqueio valem na chamada seguinte: a aba é relida a cada chamada. O histórico grava o e-mail da sessão.
 
 ---
@@ -202,4 +208,4 @@ Opção 2 (vincular a um projeto já criado):
 - **Segurança de credenciais:** `.clasp.json`, `.clasprc.json`, `.env*` e arquivos `.xlsx` estão bloqueados no `.gitignore`.
 - **Dias úteis até a data fatal:** abaixo da data fatal, a ficha mostra quantos dias úteis faltam a partir da data consultada (só para prazos ainda não protocolados) e avisa quando a data fatal cai em sábado, domingo ou feriado nacional. Entram os feriados nacionais fixos, o Carnaval (segunda e terça), a Sexta-feira Santa e o Corpus Christi, calculados pela data da Páscoa. **Feriados estaduais e municipais e o recesso forense não entram**: a contagem é uma referência e não substitui a conferência do prazo.
 - **Conferência do número CNJ:** quando o número do processo tem 20 dígitos, o app confere o dígito verificador (Resolução CNJ 65/2008). Se não conferir, a ficha mostra "Confira o nº CNJ". No formulário, um número válido mostra o tribunal identificado pelos segmentos J.TR, com botões para formatar o número e preencher o tribunal. Esses avisos nunca impedem o salvamento, e números em formato atípico não são conferidos.
-- **Avisos de erro, teclado e movimento:** os avisos de erro ficam na tela até a pessoa clicar em **Fechar** (os de confirmação somem sozinhos). O detalhe do processo abre com o foco no título; Tab e Shift+Tab circulam só dentro dele, Esc fecha e o foco volta ao botão que o abriu (ou à lista, se o prazo saiu dela depois de salvar). A busca rápida, os filtros e o "Mais" do celular também fecham com Esc e devolvem o foco. Quem só lê vê no detalhe os mesmos campos, como texto. Com "reduzir movimento" ligado no sistema, nada anima e a tela não rola suavemente.
+- **Avisos de erro, teclado e movimento:** os avisos de erro ficam na tela até a pessoa clicar em **Fechar** (os de confirmação somem sozinhos). O detalhe do processo abre com o foco no título; Tab e Shift+Tab circulam só dentro dele, Esc fecha e o foco volta ao botão que o abriu (ou à lista, se o prazo saiu dela depois de salvar). A busca rápida, os filtros, a tela Usuários e o "Mais" do celular também fecham com Esc e devolvem o foco. Quem só lê vê no detalhe os mesmos campos, como texto. Com "reduzir movimento" ligado no sistema, nada anima e a tela não rola suavemente.

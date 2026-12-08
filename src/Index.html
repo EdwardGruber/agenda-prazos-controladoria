@@ -18,6 +18,7 @@
     <div class="demo-controls">
       <label for="demoProfileSelect" style="font-weight:600;">Perfil simulado:</label>
       <select id="demoProfileSelect" title="Alternar permissão simulada">
+        <option value="ADMIN">Administrador (Gestão de usuários)</option>
         <option value="EDITOR">Editor (Controladoria)</option>
         <option value="VIEWER">Somente leitura (Consulta)</option>
       </select>
@@ -69,7 +70,7 @@
         </p>
         <button id="manageLists" type="button" class="btn btn-side hidden">Gerenciar listas</button>
         <button type="button" id="btnInitIds" class="btn btn-side hidden">Inicializar IDs estáveis</button>
-        <!-- Lugar reservado para o botão "Usuários" do login próprio (só administradores o verão). -->
+        <!-- Aqui o script põe o botão "Usuários" (modelo #usersTemplate), só para administradores. -->
         <div class="topbar-actions"></div>
       </div>
     </aside>
@@ -472,6 +473,57 @@
       </div>
     </div>
   </dialog>
+
+  <!-- Tela de usuários (login próprio): modelo que o script copia para a página só quando o acesso é de
+       administrador, e retira quando deixa de ser. Para quem não é administrador, o botão e a janela não existem. -->
+  <template id="usersTemplate">
+    <button type="button" id="btnUsers" class="btn btn-side btn-users" aria-haspopup="dialog" aria-controls="usersDialog">
+      <span>Usuários</span>
+      <span id="usersRequestsCount" class="users-requests hidden"></span>
+    </button>
+    <dialog id="usersDialog" aria-labelledby="usersTitle">
+      <div class="catalog-shell">
+        <div class="catalog-header">
+          <h2 id="usersTitle" tabindex="-1">Usuários</h2>
+        </div>
+        <div class="catalog-body users-body">
+          <form id="usersAddForm" class="users-add" novalidate>
+            <div class="field-group">
+              <label for="usersAddEmail">E-mail</label>
+              <input type="email" id="usersAddEmail" name="email" maxlength="254" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="nome@exemplo.com.br">
+            </div>
+            <div class="field-group">
+              <label for="usersAddRole">Papel</label>
+              <select id="usersAddRole" name="role">
+                <option value="VIEWER">Leitor</option>
+                <option value="EDITOR">Editor</option>
+                <option value="ADMIN">Administrador</option>
+              </select>
+            </div>
+            <button type="submit" id="usersAddSubmit" class="btn btn-primary">Adicionar</button>
+          </form>
+          <div id="usersSections" class="users-sections hidden">
+            <section aria-labelledby="usersPendingTitle">
+              <h3 id="usersPendingTitle" class="users-section-title">Pedidos de acesso</h3>
+              <ul id="usersPendingList" class="users-list"></ul>
+            </section>
+            <section aria-labelledby="usersActiveTitle">
+              <h3 id="usersActiveTitle" class="users-section-title">Ativos</h3>
+              <ul id="usersActiveList" class="users-list"></ul>
+            </section>
+            <section aria-labelledby="usersBlockedTitle">
+              <h3 id="usersBlockedTitle" class="users-section-title">Bloqueados</h3>
+              <ul id="usersBlockedList" class="users-list"></ul>
+            </section>
+          </div>
+        </div>
+        <div class="users-footer">
+          <p id="usersStatus" class="users-status" role="status"></p>
+          <button type="button" id="closeUsers" class="btn">Fechar</button>
+        </div>
+      </div>
+    </dialog>
+  </template>
 
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 

@@ -580,6 +580,199 @@
     return (m[1].length === 1 ? '0' + m[1] : m[1]) + ':' + m[2];
   }
 
+  /* -------------------- Tela de usuários (login próprio): funções puras -------------------- */
+
+  /** Aviso de pedidos no botão "Usuários": "Pedidos de acesso (N)", ou '' quando não há pedido aguardando. */
+  function pendingRequestsText(count) {
+    var n = Math.floor(Number(count));
+    return isFinite(n) && n > 0 ? 'Pedidos de acesso (' + n + ')' : '';
+  }
+
+  /** Pedidos de acesso aguardando, contados na lista devolvida pelo servidor (administrador fixo nunca é pedido). */
+  function countPendingUsers(users) {
+    return (users || []).filter(function (user) {
+      return Boolean(user) && user.status === 'PENDENTE' && !user.fixedAdmin;
+    }).length;
+  }
+
+  /** Nome do papel na tela: Administrador, Editor ou Leitor ('' sem papel conhecido). */
+  function userRoleLabel(role) {
+    var labels = { ADMIN: 'Administrador', EDITOR: 'Editor', VIEWER: 'Leitor' };
+    return Object.prototype.hasOwnProperty.call(labels, role) ? labels[role] : '';
+  }
+
+  /** Data dd/mm/aaaa de uma data da aba Usuários ("05/12/2026 09:30" vira "05/12/2026"); outro texto volta como veio. */
+  function userDateText(text) {
+    var value = String(text === null || text === undefined ? '' : text).trim();
+    var m = value.match(/\d{2}\/\d{2}\/\d{4}/);
+    return m ? m[0] : value;
+  }
+
+  /** Chave de ordem de "dd/mm/aaaa HH:MM" (aaaammddHHMM); sem data reconhecida, vai para o fim. */
+  function userDateSortKey(text) {
+    var m = String(text || '').match(/(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+    if (!m) return '~';
+    return m[3] + m[2] + m[1] + ('0' + (m[4] || '0')).slice(-2) + (m[5] || '00');
+  }
+
+  /**
+   * Separa a lista de usuários nas três seções da tela, cada pessoa com a posição dela na lista recebida.
+   * Pedidos: o mais antigo primeiro. Ativos: Administrador, Editor e Leitor, cada papel por e-mail.
+   * Bloqueados: por e-mail. Situação desconhecida conta como bloqueado (o menor acesso, como no servidor).
+   */
+  function groupUsers(users) {
+    var groups = { pending: [], active: [], blocked: [] };
+    (users || []).forEach(function (user, index) {
+      if (!user) return;
+      var key = user.status === 'PENDENTE' ? 'pending' : (user.status === 'ATIVO' ? 'active' : 'blocked');
+      groups[key].push({ user: user, index: index });
+    });
+    var compare = function (a, b) { return a < b ? -1 : (a > b ? 1 : 0); };
+    var byEmail = function (a, b) { return compare(String(a.user.email), String(b.user.email)); };
+    var roleRank = { ADMIN: 0, EDITOR: 1, VIEWER: 2 };
+    var rankOf = function (entry) {
+      return Object.prototype.hasOwnProperty.call(roleRank, entry.user.role) ? roleRank[entry.user.role] : 3;
+    };
+    groups.pending.sort(function (a, b) {
+      return compare(userDateSortKey(a.user.requestedAt), userDateSortKey(b.user.requestedAt)) || byEmail(a, b);
+    });
+    groups.active.sort(function (a, b) { return (rankOf(a) - rankOf(b)) || byEmail(a, b); });
+    groups.blocked.sort(byEmail);
+    return groups;
+  }
+
+  /**
+   * Ações que a linha de uma pessoa oferece. Nenhuma para administrador fixo e para a própria pessoa
+   * (o servidor também recusa). step 'confirm': pede confirmação antes (Recusar e Bloquear);
+   * step 'role': pede o papel antes (Alterar papel e Reativar).
+   */
+  function userRowActions(user, selfEmail) {
+    if (!user || user.fixedAdmin) return [];
+    var email = String(user.email || '').trim().toLowerCase();
+    if (!email || email === String(selfEmail || '').trim().toLowerCase()) return [];
+    if (user.status === 'PENDENTE') {
+      return [
+        { action: 'approve', role: 'VIEWER', label: 'Aprovar como Leitor' },
+        { action: 'approve', role: 'EDITOR', label: 'Aprovar como Editor' },
+        { action: 'block', label: 'Recusar', step: 'confirm' }
+      ];
+    }
+    if (user.status === 'ATIVO') {
+      return [
+        { action: 'setRole', label: 'Alterar papel', step: 'role' },
+        { action: 'block', label: 'Bloquear', step: 'confirm' }
+      ];
+    }
+    if (user.status === 'BLOQUEADO') return [{ action: 'reactivate', label: 'Reativar', step: 'role' }];
+    return [];
+  }
+
+  /** O que a linha diz abaixo do e-mail (meta) e, quando a linha não tem ações, por quê (note). */
+  function userRowDetail(user, selfEmail) {
+    var parts = [];
+    var name = String(user.name || '').trim();
+    if (name) parts.push(name);
+    if (user.status === 'PENDENTE') {
+      var asked = userDateText(user.requestedAt);
+      parts.push(asked ? 'Pedido em ' + asked : 'Pedido de acesso');
+    } else if (user.status === 'ATIVO') {
+      if (userRoleLabel(user.role)) parts.push(userRoleLabel(user.role));
+    } else {
+      var when = userDateText(user.decidedAt);
+      var by = String(user.decidedBy || '').trim();
+      parts.push('Bloqueado' + (when ? ' em ' + when : '') + (by ? ' por ' + by : ''));
+    }
+    var email = String(user.email || '').trim().toLowerCase();
+    var isSelf = Boolean(email) && email === String(selfEmail || '').trim().toLowerCase();
+    var note = '';
+    if (user.fixedAdmin) note = 'Administrador fixo: não pode ser alterado por esta tela.';
+    else if (isSelf) note = 'Seu próprio acesso só pode ser alterado por outro administrador.';
+    return { meta: parts.join(' · '), note: note };
+  }
+
+  /** Pergunta e botão da confirmação de Recusar (pedido) e de Bloquear (ativo). */
+  function userConfirmText(user) {
+    var email = String((user && user.email) || '');
+    if (user && user.status === 'PENDENTE') {
+      return {
+        question: 'Recusar o pedido de ' + email + '? O e-mail fica bloqueado e não consegue pedir acesso de novo; um administrador pode reativá-lo depois.',
+        button: 'Confirmar recusa'
+      };
+    }
+    return {
+      question: 'Bloquear o acesso de ' + email + '? A pessoa perde o acesso na próxima consulta ou gravação; um administrador pode reativá-lo depois.',
+      button: 'Confirmar bloqueio'
+    };
+  }
+
+  /** Mensagem depois de uma ação bem-sucedida na tela de usuários. */
+  function userActionDoneText(action, email, role, previousStatus) {
+    var label = userRoleLabel(role);
+    if (action === 'add') return 'E-mail ' + email + ' incluído na lista como ' + label + '.';
+    if (action === 'approve') return 'Acesso de ' + email + ' liberado como ' + label + '.';
+    if (action === 'setRole') return 'Papel de ' + email + ' alterado para ' + label + '.';
+    if (action === 'reactivate') return 'Acesso de ' + email + ' reativado como ' + label + '.';
+    if (action === 'block') {
+      return previousStatus === 'PENDENTE' ? 'Pedido de ' + email + ' recusado.' : 'Acesso de ' + email + ' bloqueado.';
+    }
+    return 'Lista de usuários atualizada.';
+  }
+
+  /**
+   * Linha de uma pessoa na tela de usuários. Texto do servidor sempre por escapeHtml; nos atributos, só a
+   * posição da pessoa na lista (nunca o e-mail). editing: null (botões de ação) ou { actionIndex, step },
+   * com step 'confirm' (pergunta de Recusar ou Bloquear) ou 'role' (escolha do papel de Alterar papel ou Reativar).
+   */
+  function userRowHtml(user, index, selfEmail, editing) {
+    var detail = userRowDetail(user, selfEmail);
+    var actions = userRowActions(user, selfEmail);
+    var emailId = 'usersEmail' + index;
+    var stepId = 'usersStep' + index;
+    var chosen = editing ? actions[editing.actionIndex] : null;
+    var html = '<li class="users-row' + (chosen ? ' is-editing' : '') + '" data-user-index="' + index + '">' +
+      '<div class="users-who">' +
+      '<span class="users-email" id="' + emailId + '">' + escapeHtml(user.email) + '</span>' +
+      (detail.meta ? '<span class="users-meta">' + escapeHtml(detail.meta) + '</span>' : '') +
+      (detail.note ? '<span class="users-note">' + escapeHtml(detail.note) + '</span>' : '') +
+      '</div>';
+    if (chosen && editing.step === 'confirm') {
+      var confirmText = userConfirmText(user);
+      html += '<div class="users-step" role="group" aria-labelledby="' + stepId + '">' +
+        '<p class="users-step-text" id="' + stepId + '">' + escapeHtml(confirmText.question) + '</p>' +
+        '<div class="users-actions">' +
+        '<button type="button" class="btn btn-sm" data-user-back>Voltar</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-user-confirm>' + escapeHtml(confirmText.button) + '</button>' +
+        '</div></div>';
+    } else if (chosen && editing.step === 'role') {
+      var reactivate = chosen.action === 'reactivate';
+      var current = userRoleLabel(user.role) ? user.role : 'VIEWER';
+      var options = ['VIEWER', 'EDITOR', 'ADMIN'].map(function (role) {
+        return '<option value="' + role + '"' + (role === current ? ' selected' : '') + '>' + userRoleLabel(role) + '</option>';
+      }).join('');
+      html += '<div class="users-step" role="group" aria-labelledby="' + stepId + '">' +
+        '<p class="users-step-text" id="' + stepId + '">' + (reactivate ? 'Reativar o acesso de ' : 'Alterar o papel de ') + escapeHtml(user.email) + '</p>' +
+        '<div class="users-step-row">' +
+        '<div class="field-group"><label for="usersRole' + index + '">Papel</label>' +
+        '<select id="usersRole' + index + '" aria-describedby="' + emailId + '">' + options + '</select></div>' +
+        '<div class="users-actions">' +
+        '<button type="button" class="btn btn-sm" data-user-back>Voltar</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-user-confirm>' + (reactivate ? 'Reativar' : 'Salvar papel') + '</button>' +
+        '</div></div></div>';
+    } else if (actions.length) {
+      html += '<div class="users-actions">' + actions.map(function (action, i) {
+        return '<button type="button" class="btn btn-sm" data-user-action="' + i + '" aria-describedby="' + emailId + '">' + escapeHtml(action.label) + '</button>';
+      }).join('') + '</div>';
+    }
+    return html + '</li>';
+  }
+
+  /** Valor do seletor de perfil do demo: o papel do acesso (ADMIN, EDITOR ou VIEWER). */
+  function demoProfileFor(userAccess) {
+    var role = userAccess && userAccess.role;
+    if (role === 'ADMIN' || role === 'EDITOR' || role === 'VIEWER') return role;
+    return userAccess && userAccess.canEdit ? 'EDITOR' : 'VIEWER';
+  }
+
   /* -------------------- Referências DOM -------------------- */
 
   var els = {
@@ -798,10 +991,11 @@
     });
     if (state.meta.isDemo) {
       els.demoBanner.classList.remove('hidden');
-      els.demoProfileSelect.value = state.userAccess.canEdit ? 'EDITOR' : 'VIEWER';
+      els.demoProfileSelect.value = demoProfileFor(state.userAccess);
     } else {
       els.demoBanner.classList.add('hidden');
     }
+    syncUsersAdmin();
 
     // Sem nome de planilha, aba ou fuso na tela (decisão do usuário: tirar a linguagem de planilha).
     // A hora da consulta fica no indicador (setConsulted).
@@ -2245,6 +2439,319 @@
     }
   }
 
+  /* -------------------- Tela de usuários (só para administradores) -------------------- */
+  // O botão "Usuários" e a janela vêm do modelo #usersTemplate e só existem na página enquanto o
+  // acesso é de administrador. Quem decide de verdade é o servidor: apiListUsers e apiSetUser
+  // recusam quem não é administrador, a própria pessoa e o administrador fixo.
+
+  function isUsersDialogOpen() {
+    var dialog = document.getElementById('usersDialog');
+    return Boolean(dialog && dialog.open);
+  }
+
+  /** Número de pedidos no botão "Usuários" (some quando não há pedido aguardando). */
+  function renderUsersButton() {
+    var badge = document.getElementById('usersRequestsCount');
+    if (!badge) return;
+    var text = pendingRequestsText(state.meta.pendingAccessRequests);
+    badge.textContent = text;
+    badge.classList.toggle('hidden', !text);
+  }
+
+  /** Cria o botão e a janela para administrador; retira os dois quando o acesso deixa de ser de administrador. */
+  function syncUsersAdmin() {
+    var isAdmin = Boolean(state.userAccess && state.userAccess.isAdmin);
+    var mounted = Boolean(document.getElementById('btnUsers') || document.getElementById('usersDialog'));
+    if (!isAdmin) {
+      if (mounted) unmountUsersAdmin();
+      return;
+    }
+    if (!mounted) mountUsersAdmin();
+    renderUsersButton();
+  }
+
+  function mountUsersAdmin() {
+    var template = document.getElementById('usersTemplate');
+    var catalog = document.getElementById('catalogDialog');
+    if (!template || !template.content || !catalog) return;
+    var copy = template.content.cloneNode(true);
+    var button = copy.querySelector('#btnUsers');
+    var dialog = copy.querySelector('#usersDialog');
+    // O botão fica no rodapé da barra lateral, antes do Sair; a janela, ao lado da "Gerenciar listas".
+    els.sidebarFooter.insertBefore(button, els.sidebarFooter.querySelector('.topbar-actions'));
+    catalog.parentNode.insertBefore(dialog, catalog.nextSibling);
+    bindUsersDialog(button, dialog);
+  }
+
+  function unmountUsersAdmin() {
+    var dialog = document.getElementById('usersDialog');
+    var button = document.getElementById('btnUsers');
+    if (dialog) {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    }
+    if (button) button.remove();
+  }
+
+  function bindUsersDialog(button, dialog) {
+    var ui = { users: [], editing: null, busy: false };
+    var find = function (id) { return dialog.querySelector('#' + id); };
+    var title = find('usersTitle');
+    var status = find('usersStatus');
+    var sections = find('usersSections');
+    var form = find('usersAddForm');
+    var emailInput = find('usersAddEmail');
+    var roleSelect = find('usersAddRole');
+    var addButton = find('usersAddSubmit');
+    var selfEmail = function () { return state.userAccess.email; };
+
+    function setStatus(text, isError) {
+      status.textContent = text || '';
+      status.classList.toggle('is-error', Boolean(isError));
+    }
+
+    function applyBusy() {
+      Array.prototype.forEach.call(sections.querySelectorAll('button'), function (btn) { btn.disabled = ui.busy; });
+      addButton.disabled = ui.busy;
+    }
+
+    function render() {
+      var groups = groupUsers(ui.users);
+      var self = selfEmail();
+      find('usersPendingTitle').textContent = pendingRequestsText(groups.pending.length) || 'Pedidos de acesso';
+      [
+        ['pending', 'usersPendingList', 'Nenhum pedido de acesso aguardando liberação.'],
+        ['active', 'usersActiveList', 'Nenhuma pessoa com acesso ativo.'],
+        ['blocked', 'usersBlockedList', 'Nenhuma pessoa bloqueada.']
+      ].forEach(function (section) {
+        var entries = groups[section[0]];
+        find(section[1]).innerHTML = entries.length
+          ? entries.map(function (entry) {
+            var editing = ui.editing && ui.editing.index === entry.index ? ui.editing : null;
+            return userRowHtml(entry.user, entry.index, self, editing);
+          }).join('')
+          : '<li class="users-empty">' + escapeHtml(section[2]) + '</li>';
+      });
+      sections.classList.remove('hidden');
+      applyBusy();
+    }
+
+    function rowOf(index) {
+      return sections.querySelector('[data-user-index="' + index + '"]');
+    }
+
+    function focusIn(index, selector) {
+      var row = rowOf(index);
+      var target = row && row.querySelector(selector);
+      (target || title).focus();
+    }
+
+    // Depois de uma ação, o foco vai para a linha da pessoa, já na seção nova (ou para o título).
+    function focusUser(email) {
+      var key = String(email || '').trim().toLowerCase();
+      var index = -1;
+      ui.users.forEach(function (user, i) {
+        if (user && String(user.email).trim().toLowerCase() === key) index = i;
+      });
+      focusIn(index, 'button:not(:disabled)');
+    }
+
+    // Lista devolvida pelo servidor: guarda, recalcula o número do botão e devolve se deu certo.
+    function acceptList(res) {
+      if (!dialog.isConnected) return false;
+      if (!res || !res.ok) {
+        if (res && res.code === 'FORBIDDEN') {
+          // Deixou de ser administrador no meio do caminho: a janela fecha e a agenda recarrega sem ela.
+          dialog.close();
+          els.pageTitle.focus({ preventScroll: true });
+          showToast(res.message || 'Seu papel na agenda não permite esta ação.', 'danger');
+          loadAgendaData({ silent: true });
+          return false;
+        }
+        setStatus((res && res.message) || 'Não foi possível consultar a lista de usuários. Tente novamente.', true);
+        return false;
+      }
+      ui.users = Array.isArray(res.users) ? res.users : [];
+      state.meta.pendingAccessRequests = countPendingUsers(ui.users);
+      renderUsersButton();
+      return true;
+    }
+
+    // Cada abertura consulta a lista de novo; a resposta de uma abertura anterior, se chegar depois, é ignorada.
+    var loadTurn = 0;
+    function load() {
+      var turn = ++loadTurn;
+      ui.busy = true;
+      applyBusy();
+      setStatus('Carregando a lista de usuários…');
+      callServer('apiListUsers').then(function (res) {
+        if (turn !== loadTurn) return;
+        ui.busy = false;
+        if (acceptList(res)) {
+          render();
+          setStatus('');
+        } else {
+          applyBusy();
+        }
+      }, function (err) {
+        if (turn !== loadTurn) return;
+        ui.busy = false;
+        applyBusy();
+        if (dialog.isConnected) setStatus((err && err.message) || 'Falha de comunicação ao consultar a lista de usuários.', true);
+      });
+    }
+
+    // Uma ação de cada vez: enquanto a chamada corre, os botões da janela ficam desativados.
+    function run(payload, doneText, after) {
+      if (ui.busy) return;
+      ui.busy = true;
+      applyBusy();
+      setStatus('Salvando…');
+      callServer('apiSetUser', payload).then(function (res) {
+        ui.busy = false;
+        if (!acceptList(res)) {
+          applyBusy();
+          if (dialog.open) after(false);
+          return;
+        }
+        ui.editing = null;
+        render();
+        setStatus(doneText);
+        if (dialog.open) after(true);
+      }, function (err) {
+        ui.busy = false;
+        applyBusy();
+        if (!dialog.isConnected) return;
+        setStatus((err && err.message) || 'Falha de comunicação ao gravar na lista de usuários.', true);
+        if (dialog.open) after(false);
+      });
+    }
+
+    // Sai da confirmação ou da escolha do papel e devolve o foco ao botão que a abriu.
+    function leaveStep() {
+      var step = ui.editing;
+      ui.editing = null;
+      render();
+      if (step) focusIn(step.index, '[data-user-action="' + step.actionIndex + '"]');
+    }
+
+    sections.addEventListener('click', function (e) {
+      var btn = e.target.closest('button');
+      if (!btn || btn.disabled || ui.busy) return;
+      var row = btn.closest('[data-user-index]');
+      if (!row) return;
+      var index = Number(row.getAttribute('data-user-index'));
+      var user = ui.users[index];
+      if (!user) return;
+      var actions = userRowActions(user, selfEmail());
+
+      if (btn.hasAttribute('data-user-back')) {
+        leaveStep();
+        return;
+      }
+
+      if (btn.hasAttribute('data-user-confirm')) {
+        var step = ui.editing;
+        var confirmed = step && actions[step.actionIndex];
+        if (!confirmed) return;
+        var payload = { email: user.email, action: confirmed.action };
+        if (step.step === 'role') {
+          var select = row.querySelector('select');
+          if (confirmed.action === 'setRole' && select.value === user.role) {
+            setStatus('Escolha um papel diferente do atual.', true);
+            select.focus();
+            return;
+          }
+          payload.role = select.value;
+        }
+        run(payload, userActionDoneText(confirmed.action, user.email, payload.role, user.status), function (ok) {
+          if (ok) focusUser(user.email);
+          else focusIn(index, '[data-user-confirm]');
+        });
+        return;
+      }
+
+      var actionIndex = Number(btn.getAttribute('data-user-action'));
+      var chosen = actions[actionIndex];
+      if (!chosen) return;
+      if (chosen.step) {
+        // Recusar e Bloquear pedem confirmação; Alterar papel e Reativar pedem o papel. O foco vai para
+        // "Voltar" (a confirmação nunca se aceita com um Enter repetido) ou para a lista de papéis.
+        ui.editing = { index: index, actionIndex: actionIndex, step: chosen.step };
+        setStatus('');
+        render();
+        focusIn(index, chosen.step === 'role' ? 'select' : '[data-user-back]');
+        return;
+      }
+      run({ email: user.email, action: chosen.action, role: chosen.role },
+        userActionDoneText(chosen.action, user.email, chosen.role, user.status), function (ok) {
+          if (ok) focusUser(user.email);
+          else focusIn(index, '[data-user-action="' + actionIndex + '"]');
+        });
+    });
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (ui.busy) return;
+      // Sem conferência aqui: o servidor valida o e-mail, e o erro dele aparece na janela.
+      var email = emailInput.value.trim().toLowerCase();
+      var role = roleSelect.value;
+      run({ email: email, action: 'add', role: role }, userActionDoneText('add', email, role), function (ok) {
+        if (ok) {
+          emailInput.value = '';
+          emailInput.removeAttribute('aria-invalid');
+          emailInput.removeAttribute('aria-describedby');
+        } else {
+          emailInput.setAttribute('aria-invalid', 'true');
+          emailInput.setAttribute('aria-describedby', 'usersStatus');
+        }
+        emailInput.focus();
+      });
+    });
+
+    emailInput.addEventListener('input', function () {
+      emailInput.removeAttribute('aria-invalid');
+      emailInput.removeAttribute('aria-describedby');
+    });
+
+    button.addEventListener('click', function () {
+      if (dialog.open) return;
+      // No celular, o "Mais" fecha antes: ao fechar a janela, o foco volta ao "Mais".
+      if (els.appShell.classList.contains('is-more-open')) setMoreOpen(false, false);
+      ui.editing = null;
+      sections.classList.add('hidden');
+      // O formulário abre vazio e com o menor papel.
+      roleSelect.value = 'VIEWER';
+      emailInput.value = '';
+      emailInput.removeAttribute('aria-invalid');
+      emailInput.removeAttribute('aria-describedby');
+      dialog.showModal();
+      title.focus();
+      load();
+    });
+
+    // Fecha e devolve o foco na hora, sem esperar o evento "close" (que chega depois, numa tarefa à parte):
+    // ao botão "Usuários" ou, no celular, onde ele fica escondido no "Mais", ao próprio "Mais".
+    function closeUsers() {
+      if (dialog.open) dialog.close();
+      if (ui.editing) {
+        ui.editing = null;
+        render();
+      }
+      var target = canReceiveFocus(button) ? button : (canReceiveFocus(els.btnMore) ? els.btnMore : els.pageTitle);
+      target.focus();
+    }
+
+    find('closeUsers').addEventListener('click', closeUsers);
+
+    // Esc na confirmação ou na escolha do papel só volta um passo; fora delas, fecha a janela.
+    dialog.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      if (ui.editing && !ui.busy) leaveStep();
+      else closeUsers();
+    });
+  }
+
   /* -------------------- Bind de Eventos -------------------- */
 
   function bindEvents() {
@@ -2395,7 +2902,7 @@
     // Atalhos: Ctrl+K / Cmd+K em qualquer lugar e "/" fora de campos de texto; Esc fecha o "Mais"
     document.addEventListener('keydown', function (e) {
       var drawerOpen = !els.modalBackdrop.classList.contains('hidden');
-      var dialogOpen = els.quickSearchDialog.open || els.filterPanel.open || document.getElementById('catalogDialog').open;
+      var dialogOpen = els.quickSearchDialog.open || els.filterPanel.open || document.getElementById('catalogDialog').open || isUsersDialogOpen();
       if (e.key === 'Escape' && els.appShell.classList.contains('is-more-open') && !drawerOpen && !dialogOpen) {
         setMoreOpen(false, true);
         return;
@@ -2661,10 +3168,18 @@
 
     // Controles exclusivos do modo demo local
     els.demoProfileSelect.addEventListener('change', function (e) {
-      callDemoAction('set-role', { role: e.target.value }).then(function () {
+      var role = e.target.value;
+      var label = { ADMIN: 'Administrador', EDITOR: 'Editor' }[role] || 'Somente leitura';
+      callDemoAction('set-role', { role: role }).then(function (res) {
+        if (!res || !res.ok) {
+          els.demoProfileSelect.value = demoProfileFor(state.userAccess);
+          showToast((res && res.message) || 'Não foi possível trocar o perfil simulado.', 'danger');
+          return;
+        }
         closeRecordModal();
+        // A recarga refaz o cabeçalho: o botão "Usuários" aparece ou sai conforme o novo perfil.
         loadAgendaData({ silent: true });
-        showToast('Perfil simulado alterado para: ' + (e.target.value === 'EDITOR' ? 'Editor' : 'Somente leitura'), 'info');
+        showToast('Perfil simulado alterado para: ' + label, 'info');
       });
     });
 

@@ -60,11 +60,19 @@ test('marcadores do build presentes uma vez', () => {
 });
 
 test('só métodos de servidor existentes', () => {
-  const allowed = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption'];
+  // apiListUsers e apiSetUser: tela de usuários do login próprio (só administrador).
+  const allowed = ['apiGetAgendaData', 'apiSaveRecord', 'apiEnsureStableIds', 'apiCreateRecord', 'apiChangeOption', 'apiListUsers', 'apiSetUser'];
   const source = readSrc('src/AppScript.html');
   const called = [...source.matchAll(/callServer\(\s*'(\w+)'/g)].map((m) => m[1]);
   assert.ok(called.length > 0, 'nenhuma chamada callServer encontrada');
   for (const name of called) assert.ok(allowed.includes(name), 'método de servidor desconhecido: ' + name);
+  // E cada um existe no servidor (lista do doPost) e na demonstração local (ponte do google.script.run).
+  const code = readSrc('src/Code.gs');
+  const demo = readSrc('local-demo/server.js');
+  for (const name of new Set(called)) {
+    assert.ok(new RegExp('\\b' + name + ':\\s*\\{\\s*level:').test(code), name + ' não está na lista de métodos do src/Code.gs');
+    assert.ok(/const RPC_METHODS = \[[^\]]*\]/.exec(demo)[0].includes("'" + name + "'"), name + ' não está no RPC_METHODS do demo');
+  }
 });
 
 /* -------------------- Etapa 0, Tarefa 0.1: ajustes técnicos -------------------- */
@@ -308,7 +316,7 @@ test('uma sombra só, para o que flutua', () => {
       assert.ok(!/box-shadow/.test(rule.body), rule.selector + ' é cartão: sem sombra');
     }
   }
-  for (const floating of ['.modal-drawer', '#catalogDialog', '.toast', '.login-card']) {
+  for (const floating of ['.modal-drawer', '#catalogDialog', '#usersDialog', '.toast', '.login-card']) {
     const own = rules.filter((r) => r.selector === floating);
     assert.ok(own.some((r) => /box-shadow:\s*var\(--shadow-float\)/.test(r.body)), floating + ' flutua: usa --shadow-float');
   }
@@ -692,4 +700,209 @@ test('o <small> do ranking não encolhe abaixo de 12 px', () => {
 test('chip do ranking com contraste de texto', () => {
   const rule = cssRules(readSrc('src/Styles.html')).find((r) => r.selector === '.avatar-chip.top-leader');
   assert.ok(!rule || !/background:\s*var\(--brand\)/.test(rule.body), 'branco sobre --brand (#93784a) tem 4,18:1; usar um fundo com pelo menos 4,5:1');
+});
+
+/* -------------------- Login próprio, Tarefa 6: tela de usuários e aviso de pedidos -------------------- */
+
+// Objetos criados no contexto isolado do vm têm outro protótipo; a cópia em JSON permite comparar.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const ADMIN_FIXO = 'admin@escritorio-exemplo.local';
+const pessoa = (email, status, extra) => Object.assign(
+  { email, name: '', role: 'VIEWER', status, requestedAt: '', decidedBy: '', decidedAt: '', fixedAdmin: false }, extra || {});
+const LINHA_USUARIO = ['escapeHtml', 'userRoleLabel', 'userDateText', 'userRowActions', 'userRowDetail', 'userConfirmText', 'userRowHtml'];
+
+test('pendingRequestsText: aviso de pedidos no botão Usuários', () => {
+  const { pendingRequestsText } = loadFrontFunctions(['pendingRequestsText']);
+  assert.strictEqual(pendingRequestsText(1), 'Pedidos de acesso (1)');
+  assert.strictEqual(pendingRequestsText(12), 'Pedidos de acesso (12)');
+  // Sem pedido aguardando (ou sem a contagem, como quando a aba Usuários tem outro cabeçalho), o aviso some.
+  for (const none of [0, null, undefined, -1, NaN, Infinity, 'x']) {
+    assert.strictEqual(pendingRequestsText(none), '', 'contagem ' + String(none));
+  }
+});
+
+test('countPendingUsers: o número do botão sai da lista devolvida', () => {
+  const { countPendingUsers } = loadFrontFunctions(['countPendingUsers']);
+  assert.strictEqual(countPendingUsers([]), 0);
+  assert.strictEqual(countPendingUsers(undefined), 0);
+  const lista = [
+    pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true }),
+    pessoa('a@x.com', 'PENDENTE'),
+    pessoa('b@x.com', 'PENDENTE'),
+    pessoa('c@x.com', 'BLOQUEADO'),
+    pessoa('d@x.com', 'ATIVO')
+  ];
+  assert.strictEqual(countPendingUsers(lista), 2);
+  // Depois de aprovar um pedido, a lista devolvida pelo servidor tem um pedido a menos.
+  lista[1] = pessoa('a@x.com', 'ATIVO', { role: 'EDITOR' });
+  assert.strictEqual(countPendingUsers(lista), 1);
+});
+
+test('groupUsers: três seções na ordem, cada pessoa com a posição na lista recebida', () => {
+  const { groupUsers } = loadFrontFunctions(['userDateSortKey', 'groupUsers']);
+  const lista = [
+    pessoa('zeca@x.com', 'ATIVO', { role: 'VIEWER' }),
+    pessoa('nova@x.com', 'PENDENTE', { requestedAt: '06/12/2026 10:00' }),
+    pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true }),
+    pessoa('bia@x.com', 'BLOQUEADO'),
+    pessoa('velha@x.com', 'PENDENTE', { requestedAt: '05/12/2026 09:30' }),
+    pessoa('ana@x.com', 'ATIVO', { role: 'EDITOR' }),
+    pessoa('sem-data@x.com', 'PENDENTE'),
+    pessoa('alfa@x.com', 'BLOQUEADO'),
+    pessoa('estranho@x.com', 'OUTRA'),
+    pessoa('carla@x.com', 'ATIVO', { role: 'VIEWER' }),
+    pessoa('dez@x.com', 'PENDENTE', { requestedAt: '30/11/2026 18:00' })
+  ];
+  const groups = plain(groupUsers(lista));
+  const emails = (key) => groups[key].map((entry) => entry.user.email);
+  assert.deepStrictEqual(Object.keys(groups), ['pending', 'active', 'blocked']);
+  assert.deepStrictEqual(emails('pending'), ['dez@x.com', 'velha@x.com', 'nova@x.com', 'sem-data@x.com'], 'pedido mais antigo primeiro; sem data no fim');
+  assert.deepStrictEqual(emails('active'), [ADMIN_FIXO, 'ana@x.com', 'carla@x.com', 'zeca@x.com'], 'Administrador, Editor e Leitor; cada papel por e-mail');
+  // Situação desconhecida conta como bloqueado (o menor acesso, como no servidor).
+  assert.deepStrictEqual(emails('blocked'), ['alfa@x.com', 'bia@x.com', 'estranho@x.com']);
+  assert.deepStrictEqual(groups.pending.map((entry) => entry.index), [10, 4, 1, 6], 'cada pessoa guarda a posição na lista recebida');
+  assert.deepStrictEqual(plain(groupUsers([])), { pending: [], active: [], blocked: [] });
+});
+
+test('userRowActions: o que cada linha oferece', () => {
+  const { userRowActions } = loadFrontFunctions(['userRowActions']);
+  const acoes = (user, self) => plain(userRowActions(user, self === undefined ? ADMIN_FIXO : self));
+  assert.deepStrictEqual(acoes(pessoa('maria@x.com', 'PENDENTE')), [
+    { action: 'approve', role: 'VIEWER', label: 'Aprovar como Leitor' },
+    { action: 'approve', role: 'EDITOR', label: 'Aprovar como Editor' },
+    { action: 'block', label: 'Recusar', step: 'confirm' }
+  ]);
+  assert.deepStrictEqual(acoes(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' })), [
+    { action: 'setRole', label: 'Alterar papel', step: 'role' },
+    { action: 'block', label: 'Bloquear', step: 'confirm' }
+  ]);
+  assert.deepStrictEqual(acoes(pessoa('x@x.com', 'BLOQUEADO')), [{ action: 'reactivate', label: 'Reativar', step: 'role' }]);
+  // Administrador fixo e a própria pessoa: sem Alterar nem Bloquear (o servidor também recusa).
+  assert.deepStrictEqual(acoes(pessoa('fixo@x.com', 'ATIVO', { role: 'ADMIN', fixedAdmin: true })), []);
+  assert.deepStrictEqual(acoes(pessoa('eu@x.com', 'ATIVO', { role: 'ADMIN' }), ' Eu@X.com '), [], 'a própria linha, mesmo com maiúsculas e espaços');
+  assert.deepStrictEqual(acoes(pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true }), ADMIN_FIXO), []);
+  assert.deepStrictEqual(acoes(pessoa('y@x.com', 'OUTRA')), [], 'situação desconhecida não oferece ação');
+  assert.deepStrictEqual(acoes(pessoa('', 'PENDENTE'), ''), [], 'linha sem e-mail não oferece ação');
+});
+
+test('userRowDetail e userRoleLabel: o que a linha diz', () => {
+  const { userRowDetail, userRoleLabel } = loadFrontFunctions(['userRoleLabel', 'userDateText', 'userRowDetail']);
+  assert.deepStrictEqual(['ADMIN', 'EDITOR', 'VIEWER', null, 'toString', ''].map((r) => userRoleLabel(r)),
+    ['Administrador', 'Editor', 'Leitor', '', '', '']);
+  const detalhe = (user, self) => plain(userRowDetail(user, self || ADMIN_FIXO));
+  assert.deepStrictEqual(detalhe(pessoa('maria@x.com', 'PENDENTE', { name: 'Maria Exemplo', requestedAt: '05/12/2026 09:30' })),
+    { meta: 'Maria Exemplo · Pedido em 05/12/2026', note: '' });
+  assert.deepStrictEqual(detalhe(pessoa('p@x.com', 'PENDENTE')), { meta: 'Pedido de acesso', note: '' });
+  assert.deepStrictEqual(detalhe(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' })), { meta: 'Editor', note: '' });
+  assert.deepStrictEqual(detalhe(pessoa('x@x.com', 'BLOQUEADO', { decidedAt: '01/12/2026 14:00', decidedBy: ADMIN_FIXO })),
+    { meta: 'Bloqueado em 01/12/2026 por ' + ADMIN_FIXO, note: '' });
+  assert.deepStrictEqual(detalhe(pessoa('y@x.com', 'BLOQUEADO')), { meta: 'Bloqueado', note: '' });
+  assert.deepStrictEqual(detalhe(pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true })),
+    { meta: 'Administrador', note: 'Administrador fixo: não pode ser alterado por esta tela.' });
+  assert.deepStrictEqual(detalhe(pessoa('eu@x.com', 'ATIVO', { role: 'ADMIN' }), 'EU@x.com'),
+    { meta: 'Administrador', note: 'Seu próprio acesso só pode ser alterado por outro administrador.' });
+});
+
+test('userConfirmText e userActionDoneText: confirmação e resultado de cada ação', () => {
+  const { userConfirmText, userActionDoneText } = loadFrontFunctions(['userRoleLabel', 'userConfirmText', 'userActionDoneText']);
+  const recusa = plain(userConfirmText(pessoa('maria@x.com', 'PENDENTE')));
+  assert.strictEqual(recusa.button, 'Confirmar recusa');
+  assert.ok(recusa.question.startsWith('Recusar o pedido de maria@x.com?'), recusa.question);
+  const bloqueio = plain(userConfirmText(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' })));
+  assert.strictEqual(bloqueio.button, 'Confirmar bloqueio');
+  assert.ok(bloqueio.question.startsWith('Bloquear o acesso de joao@x.com?'), bloqueio.question);
+  for (const text of [recusa.question, bloqueio.question]) {
+    assert.ok(text.includes('reativ'), 'a confirmação diz que dá para reativar: ' + text);
+    assert.ok(!text.includes('!'), 'sem ponto de exclamação');
+  }
+  assert.strictEqual(userActionDoneText('approve', 'maria@x.com', 'EDITOR', 'PENDENTE'), 'Acesso de maria@x.com liberado como Editor.');
+  assert.strictEqual(userActionDoneText('block', 'maria@x.com', undefined, 'PENDENTE'), 'Pedido de maria@x.com recusado.');
+  assert.strictEqual(userActionDoneText('block', 'joao@x.com', undefined, 'ATIVO'), 'Acesso de joao@x.com bloqueado.');
+  assert.strictEqual(userActionDoneText('setRole', 'joao@x.com', 'ADMIN', 'ATIVO'), 'Papel de joao@x.com alterado para Administrador.');
+  assert.strictEqual(userActionDoneText('reactivate', 'x@x.com', 'VIEWER', 'BLOQUEADO'), 'Acesso de x@x.com reativado como Leitor.');
+  assert.strictEqual(userActionDoneText('add', 'nova@x.com', 'VIEWER'), 'E-mail nova@x.com incluído na lista como Leitor.');
+});
+
+test('userRowHtml: texto do servidor escapado e botões só onde cabem', () => {
+  const { userRowHtml } = loadFrontFunctions(LINHA_USUARIO);
+  const ataque = pessoa('<img src=x onerror=alert(1)>@x.com', 'PENDENTE', { name: '"><script>alert(1)</script>', requestedAt: '05/12/2026 09:30' });
+  const html = userRowHtml(ataque, 3, ADMIN_FIXO, null);
+  assert.ok(!/<img|<script/.test(html), 'nada do servidor vira marcação: ' + html);
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;@x.com') && html.includes('&quot;&gt;&lt;script&gt;'), 'e-mail e nome escapados');
+  assert.ok(html.includes('data-user-index="3"'), 'a linha guarda só a posição na lista, nunca o e-mail');
+  assert.strictEqual(count(html, '<button'), 3);
+  assert.ok(html.includes('id="usersEmail3"'));
+  for (const i of [0, 1, 2]) {
+    assert.ok(html.includes('data-user-action="' + i + '" aria-describedby="usersEmail3"'), 'ação ' + i + ' ligada ao e-mail da linha');
+  }
+  assert.ok(html.includes('>Aprovar como Leitor</button>') && html.includes('>Aprovar como Editor</button>') && html.includes('>Recusar</button>'));
+  // Administrador fixo e a própria pessoa: sem botões.
+  assert.strictEqual(count(userRowHtml(pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true }), 0, ADMIN_FIXO, null), '<button'), 0);
+  assert.strictEqual(count(userRowHtml(pessoa('eu@x.com', 'ATIVO', { role: 'ADMIN' }), 1, 'eu@x.com', null), '<button'), 0);
+  // Confirmação de Recusar: pergunta, Voltar e Confirmar recusa, num grupo com nome; as outras ações da linha saem.
+  const recusa = userRowHtml(pessoa('maria@x.com', 'PENDENTE'), 2, ADMIN_FIXO, { index: 2, actionIndex: 2, step: 'confirm' });
+  assert.match(recusa, /role="group" aria-labelledby="usersStep2"/);
+  assert.ok(recusa.includes('id="usersStep2"') && recusa.includes('Recusar o pedido de maria@x.com?'));
+  assert.ok(recusa.includes('data-user-back>Voltar</button>') && recusa.includes('data-user-confirm>Confirmar recusa</button>'));
+  assert.ok(!recusa.includes('data-user-action='), 'durante a confirmação, as outras ações da linha saem');
+  // Escolha do papel (Alterar papel): lista com rótulo e o papel atual já escolhido.
+  const papel = userRowHtml(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' }), 5, ADMIN_FIXO, { index: 5, actionIndex: 0, step: 'role' });
+  assert.ok(papel.includes('<label for="usersRole5">Papel</label>'));
+  assert.ok(papel.includes('<select id="usersRole5" aria-describedby="usersEmail5">'));
+  assert.ok(papel.includes('<option value="EDITOR" selected>Editor</option>'));
+  assert.ok(papel.includes('<option value="ADMIN">Administrador</option>') && papel.includes('<option value="VIEWER">Leitor</option>'));
+  assert.ok(papel.includes('data-user-confirm>Salvar papel</button>'));
+  // Reativar sugere o papel que a pessoa tinha.
+  const reativar = userRowHtml(pessoa('x@x.com', 'BLOQUEADO', { role: 'EDITOR' }), 7, ADMIN_FIXO, { index: 7, actionIndex: 0, step: 'role' });
+  assert.ok(reativar.includes('<option value="EDITOR" selected>') && reativar.includes('data-user-confirm>Reativar</button>'));
+});
+
+test('demoProfileFor: o seletor do demo segue o papel', () => {
+  const { demoProfileFor } = loadFrontFunctions(['demoProfileFor']);
+  assert.strictEqual(demoProfileFor({ role: 'ADMIN', canEdit: true, isAdmin: true }), 'ADMIN');
+  assert.strictEqual(demoProfileFor({ role: 'EDITOR', canEdit: true }), 'EDITOR');
+  assert.strictEqual(demoProfileFor({ role: 'VIEWER', canEdit: false }), 'VIEWER');
+  assert.strictEqual(demoProfileFor({ canEdit: true }), 'EDITOR');
+  assert.strictEqual(demoProfileFor(null), 'VIEWER');
+  const select = readSrc('src/Index.html').match(/<select id="demoProfileSelect"[\s\S]*?<\/select>/);
+  assert.ok(select, 'seletor de perfil do demo');
+  assert.deepStrictEqual([...select[0].matchAll(/<option value="(\w+)"/g)].map((m) => m[1]), ['ADMIN', 'EDITOR', 'VIEWER']);
+  assert.ok(lf(readSrc('src/AppScript.html')).includes('els.demoProfileSelect.value = demoProfileFor(state.userAccess);'));
+});
+
+test('botão Usuários e a janela só existem na página de quem é administrador', () => {
+  const index = readSrc('src/Index.html');
+  const tpl = index.match(/<template id="usersTemplate">([\s\S]*?)<\/template>/);
+  assert.ok(tpl, 'falta o modelo #usersTemplate');
+  const outside = index.replace(tpl[0], '');
+  for (const id of ['btnUsers', 'usersDialog', 'usersStatus']) {
+    assert.ok(tpl[1].includes('id="' + id + '"'), id + ' fica no modelo');
+    assert.ok(!outside.includes('id="' + id + '"'), id + ' não pode existir fora do modelo: quem não é administrador não o tem na página');
+  }
+  assert.match(tpl[1], /<dialog id="usersDialog"[^>]*aria-labelledby="usersTitle"/, 'janela com nome');
+  assert.match(tpl[1], /<h2 id="usersTitle" tabindex="-1">Usuários<\/h2>/, 'o título recebe o foco ao abrir');
+  assert.match(tpl[1], /<p id="usersStatus"[^>]*role="status"><\/p>/, 'região de status presente e vazia antes de receber texto');
+  const titles = [['usersPendingTitle', 'Pedidos de acesso'], ['usersActiveTitle', 'Ativos'], ['usersBlockedTitle', 'Bloqueados']];
+  for (const [id, text] of titles) assert.ok(tpl[1].includes('id="' + id + '" class="users-section-title">' + text + '</h3>'), 'seção ' + text);
+  const positions = titles.map(([id]) => tpl[1].indexOf('id="' + id + '"'));
+  assert.deepStrictEqual([...positions].sort((a, b) => a - b), positions, 'seções na ordem: pedidos, ativos, bloqueados');
+  assert.match(tpl[1], /<input type="email" id="usersAddEmail"[^>]*>/);
+  assert.ok(tpl[1].includes('<label for="usersAddEmail">E-mail</label>') && tpl[1].includes('<label for="usersAddRole">Papel</label>'));
+
+  const script = lf(readSrc('src/AppScript.html'));
+  const sync = extractFunctionSource(script, 'syncUsersAdmin');
+  assert.ok(sync.includes('state.userAccess.isAdmin') && sync.includes('unmountUsersAdmin()') && sync.includes('mountUsersAdmin()'), 'cria e retira pelo isAdmin');
+  assert.ok(extractFunctionSource(script, 'renderHeaderAndDemoBanner').includes('syncUsersAdmin();'));
+  assert.ok(extractFunctionSource(script, 'mountUsersAdmin').includes("getElementById('usersTemplate')"));
+  assert.ok(extractFunctionSource(script, 'unmountUsersAdmin').includes('.remove()'), 'retira o botão e a janela da página');
+});
+
+test('tela de usuários: servidor, número do botão e atalhos', () => {
+  const script = lf(readSrc('src/AppScript.html'));
+  assert.ok(script.includes("callServer('apiListUsers')") && script.includes("callServer('apiSetUser', payload)"));
+  assert.ok(script.includes('state.meta.pendingAccessRequests = countPendingUsers('), 'o número do botão é recalculado pela lista devolvida');
+  // Ctrl+K, "/" e o Esc do "Mais" não agem por baixo da janela de usuários aberta.
+  assert.ok(script.includes('|| isUsersDialogOpen()'));
+  // Status com textContent: mensagem do servidor nunca vira HTML.
+  assert.ok(/status\.textContent = /.test(script));
 });
