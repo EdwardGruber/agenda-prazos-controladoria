@@ -347,3 +347,50 @@ test('D4. Manifesto roda como dono, aceita anônimo e não pede Drive', () => {
 - [ ] **Passo 2:** `node pages/build.js` sem variáveis e conferir que `dist/index.html` não tem `<?` e que `dist/config.js` tem só `clientId` e `apiUrl` vazios. Apagar `dist/` não é necessário (está no `.gitignore`).
 - [ ] **Passo 3:** Ler o `README.md` e o `CLAUDE.md` de ponta a ponta contra o desenho: nenhuma menção restante a `USER_ACCESSING`, "Executável da API", `drive.readonly` ou à permissão vinda do compartilhamento da planilha.
 - [ ] **Passo 4:** `git status`: nada commitado, nenhum arquivo de credencial criado. Informar ao usuário os arquivos alterados e a lista de passos de publicação que ficam com ele.
+
+---
+
+## Pendências menores depois da revisão final (2026-12-08)
+
+O plano foi executado até o commit `ddc1c93`. A revisão final e a re-revisão não deixaram ponto crítico nem importante de código. Ficaram os pontos menores abaixo, que a revisão final classificou como "pode esperar", na forma em que os revisores os anotaram.
+
+- Tarefa 1: readSession_ aceita sessão se nowMs for undefined/NaN (src/Access.gs ~249) — usar !(nowMs <= exp)
+- Tarefa 1: iat no futuro é aceito (sem limite de folga de relógio)
+- Tarefa 1: UrlFetchApp de mentira não registra method/payload/muteHttpExceptions; A2 não afirma POST
+- Tarefa 1: lacunas de teste (segredo de 31/32, emissor sem https, email_verified booleano, assinatura de outro segredo, iat exatamente 600 s)
+- Tarefa 1: SESSION_SECRET padrão do runtime tem 53 caracteres (brief dizia 48)
+- Tarefa 2: validação de papel aceita chaves herdadas ('toString', 'constructor') em setUser_ (Users.gs ~407/416/439) — usar hasOwnProperty/lista fixa
+- Tarefa 2: requestAccess_ devolve 'PENDENTE' para admin fixo e para usuário já ATIVO — levado ao despacho da Tarefa 3 (chamar só para DESCONHECIDO)
+- Tarefa 2: apóstrofo + formato '@' fazem o mesmo trabalho; conferir no Sheets real se o apóstrofo fica visível; nome pode chegar a 121 caracteres
+- Tarefa 2: teste da fórmula (U3) só passa por causa do mock
+- Tarefa 2: lacunas de teste (ator não-admin em setUser_, alvo admin fixo, cabeçalho errado, admin fixo Bloqueado na aba, nome >120, e-mail >254)
+- Tarefa 2: insertSheet do runtime chama _assertWritable na aba errada
+- Tarefa 2: faixa de marcas combinantes escrita como caracteres literais (Users.gs ~199) — usar escapes \u0300-\u036f
+- Tarefa 2: "Pedido em" é regravado como texto
+- Tarefa 2: releaseUsersLock_ — se flush() lançar, releaseLock() é pulado (Users.gs ~197); usar try/finally
+- Tarefa 2: ator não-admin com cabeçalho quebrado recebe CONFIG_ERROR em vez de USER_INVALID (nega do mesmo jeito)
+- Tarefa 3: err.message cru de erro que não é do app pode trazer o ID da planilha (handleRequest_, apiLogin, wrappers) — devolver mensagem fixa e console.error
+- Tarefa 3: D1 só testa 'constructor'/''; faltam __proto__, toString, hasOwnProperty, método não-string, corpo array, doPost sem postData
+- Tarefa 3: regex do D5 não pega `var x = function` nem declaração indentada
+- Tarefa 3: sem limite de tamanho do corpo em dispatchRequest_
+- Tarefa 4: teste do reset passaria mesmo se o reset não fizesse nada — decidir o pedido da Maria via apiSetUser antes do reset (também exercita apiSetUser pelo /api/rpc)
+- Tarefa 4: lista redundante ['apiListUsers','apiSetUser',...RPC_METHODS] sem comentário
+- Tarefa 4: nenhum teste manda método desconhecido ao /api/rpc (BAD_METHOD)
+- Tarefa 5: call() sem sessão sempre mostra "sessão expirou" e pode sobrescrever "Acesso não liberado" (access.js ~512)
+- Tarefa 5: sem teste para o guarda de corrida session===sent, o guarda de keydown e o aviso de 10 s do botão do Google
+- Tarefa 5: foco não vai para o login quando a sessão cai (WCAG 2.4.3)
+- Tarefa 5: gaveta e filtros da pessoa anterior ficam depois de novo login em computador compartilhado
+- Tarefa 5: rodapé do login diz "só o seu nome e o seu e-mail" — o token também traz foto e ID da conta
+- Tarefa 5: README passo 4 da virada não manda trocar a tela de consentimento para externa se estiver interna
+- Tarefa 6: lista de usuários fica desatualizada depois de recusa do servidor (outro admin já decidiu) — recarregar com load() mantendo a mensagem
+- Tarefa 6: falha da carga inicial da janela de usuários sem "Tentar de novo"; formulário Adicionar fica ativo sem contexto
+- Tarefa 6: aria-invalid no e-mail em qualquer falha do add (rede, papel inválido)
+- Tarefa 6 (decisão do usuário): promoção a Administrador sem confirmação (Adicionar / Alterar papel)
+- Tarefa 6: sem e-mail da sessão, a própria linha ganha botões (servidor recusa; interface deveria tender ao menor acesso)
+- Tarefa 6: testes de montagem/desmontagem, busy, Esc e foco são só de texto do fonte
+- Tarefa 6 (decisão do usuário): no celular o aviso "Pedidos de acesso (N)" só aparece depois de abrir "Mais"
+- Final: `SHEET_NOT_FOUND` e outros erros com código ainda devolvem no login o nome da aba e da planilha a uma conta Google conferida; tratar com a mensagem fixa em `apiLogin`.
+- Final: o `console` silencioso do runtime de mentira também cala os erros na demonstração local (`npm start`); dar ao `server.js` uma opção que os imprima.
+- Final: `apiCreateRecord` e `apiChangeOption` não registram erro inesperado com `logUnexpectedError_`.
+- Final: com a agenda aberta, mudança de papel só aparece depois de "Atualizar"; `FORBIDDEN` numa gravação não recarrega o acesso.
+- Final: título do teste D2 promete mais do que testa; falta teste da sessão válida de quem teve a linha apagada.
