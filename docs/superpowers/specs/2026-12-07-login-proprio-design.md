@@ -132,7 +132,7 @@ O servidor novo entra como uma implantação nova do Web App, com endereço `/ex
 
 - **A barreira de permissão passa a ser do app.** Hoje o Google impede o leitor de gravar; depois, é o `doPost`. Por isso os testes de papel são parte obrigatória da entrega.
 - **Quem ainda tiver a planilha compartilhada entra por fora do app,** como hoje. Recomendação: tirar o compartilhamento individual e proteger as abas "Usuários" e de histórico para o dono.
-- **A sessão fica no `localStorage`.** Um script malicioso na página poderia lê-la; a proteção é o cuidado com o DOM que o projeto já tem, e o bloqueio pelo administrador.
+- **A sessão fica no `localStorage`.** Um script malicioso na página poderia lê-la; a proteção é o cuidado com o DOM que o projeto já tem, e o bloqueio pelo administrador. Achado da revisão da Tarefa 5, em 2026-12-08, ainda **sem decisão do usuário**: o `localStorage` é por origem, e todo site do GitHub Pages da mesma conta (`edwardgruber.github.io/<outro-repositório>/`) tem a mesma origem, então outro site da conta com código de terceiros também leria a sessão. O `README.md` manda não publicar outro site assim nessa conta; a alternativa é um domínio próprio para a agenda.
 - **Todas as chamadas usam a cota da conta dona do script** (30 execuções ao mesmo tempo). Folgado para um escritório.
 - **A lentidão do Apps Script continua,** com uma leitura de aba a mais por chamada.
 
