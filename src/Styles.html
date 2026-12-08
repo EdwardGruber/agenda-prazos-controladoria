@@ -2742,6 +2742,22 @@
     gap: 6px;
   }
 
+  /* Ações da linha (Aprovar, Recusar, Alterar papel, Bloquear, Reativar): botões discretos só com ícone.
+     O nome fica no aria-label e na dica (title); cada ação tem desenho próprio, sem depender da cor.
+     Ícone em --text-secondary (5,85:1 sobre branco); 34 px no computador e 44 px no celular. */
+  .users-icon-btn {
+    color: var(--text-secondary);
+  }
+
+  .users-icon-btn:hover:not(:disabled) {
+    color: var(--navy);
+  }
+
+  .users-icon-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
   /* Confirmação de Recusar e Bloquear, e escolha do papel: o mesmo quadro da confirmação antes de gravar */
   .users-step {
     flex: 1 1 100%;
@@ -3040,6 +3056,7 @@
   }
 
   .bottom-nav-item {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -3066,6 +3083,27 @@
   .bottom-nav-item[aria-expanded="true"] {
     color: var(--navy);
     background: var(--brand-soft);
+  }
+
+  /* Aviso de pedidos de acesso no "Mais" (só na página de quem é administrador): número pequeno no canto
+     do ícone. Branco sobre --brand-deep, 5,46:1; o selo tem 4,82:1 sobre o vidro da barra (--bg-canvas)
+     e 5,06:1 sobre o "Mais" aberto (--brand-soft). */
+  .more-requests {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 9px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    background: var(--brand-deep);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
 
   /* Texto só para leitor de tela */
@@ -3179,6 +3217,8 @@
     .users-add { grid-template-columns: minmax(0, 1fr) auto; }
     .users-add .field-group:first-child { grid-column: 1 / -1; }
     .users-footer { padding: 12px 16px; }
+    /* Ações só com ícone: área de toque de 44 px */
+    .users-icon-btn { width: 44px; height: 44px; }
 
     /* Fichas empilham os campos */
     .ficha { grid-template-columns: minmax(0, 1fr); padding: 12px 14px 12px 16px; }

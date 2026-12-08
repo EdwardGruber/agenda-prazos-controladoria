@@ -709,7 +709,8 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const ADMIN_FIXO = 'admin@escritorio-exemplo.local';
 const pessoa = (email, status, extra) => Object.assign(
   { email, name: '', role: 'VIEWER', status, requestedAt: '', decidedBy: '', decidedAt: '', fixedAdmin: false }, extra || {});
-const LINHA_USUARIO = ['escapeHtml', 'userRoleLabel', 'userDateText', 'userRowActions', 'userRowDetail', 'userConfirmText', 'userRowHtml'];
+const LINHA_USUARIO = ['escapeHtml', 'userRoleLabel', 'userDateText', 'userRowActions', 'userRowDetail', 'userConfirmText',
+  'userActionIcon', 'userAdminConfirmText', 'userRowHtml'];
 
 test('pendingRequestsText: aviso de pedidos no botão Usuários', () => {
   const { pendingRequestsText } = loadFrontFunctions(['pendingRequestsText']);
@@ -718,6 +719,16 @@ test('pendingRequestsText: aviso de pedidos no botão Usuários', () => {
   // Sem pedido aguardando (ou sem a contagem, como quando a aba Usuários tem outro cabeçalho), o aviso some.
   for (const none of [0, null, undefined, -1, NaN, Infinity, 'x']) {
     assert.strictEqual(pendingRequestsText(none), '', 'contagem ' + String(none));
+  }
+});
+
+test('moreRequestsBadge: aviso de pedidos no "Mais" do celular', () => {
+  const { moreRequestsBadge } = loadFrontFunctions(['moreRequestsBadge']);
+  assert.deepStrictEqual(plain(moreRequestsBadge(1)), { number: '1', text: '1 pedido de acesso aguardando' });
+  assert.deepStrictEqual(plain(moreRequestsBadge(3)), { number: '3', text: '3 pedidos de acesso aguardando' });
+  // Mesma regra do aviso do botão Usuários: sem pedido aguardando (ou sem a contagem), o aviso some.
+  for (const none of [0, null, undefined, -1, NaN, Infinity, 'x']) {
+    assert.deepStrictEqual(plain(moreRequestsBadge(none)), { number: '', text: '' }, 'contagem ' + String(none));
   }
 });
 
@@ -767,16 +778,20 @@ test('groupUsers: três seções na ordem, cada pessoa com a posição na lista 
 test('userRowActions: o que cada linha oferece', () => {
   const { userRowActions } = loadFrontFunctions(['userRowActions']);
   const acoes = (user, self) => plain(userRowActions(user, self === undefined ? ADMIN_FIXO : self));
+  // Botões só com ícone: o label é o nome acessível. Nenhuma ação grava no primeiro clique: Aprovar pede o papel.
   assert.deepStrictEqual(acoes(pessoa('maria@x.com', 'PENDENTE')), [
-    { action: 'approve', role: 'VIEWER', label: 'Aprovar como Leitor' },
-    { action: 'approve', role: 'EDITOR', label: 'Aprovar como Editor' },
-    { action: 'block', label: 'Recusar', step: 'confirm' }
+    { action: 'approve', label: 'Aprovar pedido de acesso', icon: 'approve', step: 'role' },
+    { action: 'block', label: 'Recusar pedido de acesso', icon: 'refuse', step: 'confirm' }
   ]);
   assert.deepStrictEqual(acoes(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' })), [
-    { action: 'setRole', label: 'Alterar papel', step: 'role' },
-    { action: 'block', label: 'Bloquear', step: 'confirm' }
+    { action: 'setRole', label: 'Alterar papel', icon: 'role', step: 'role' },
+    { action: 'block', label: 'Bloquear acesso', icon: 'block', step: 'confirm' }
   ]);
-  assert.deepStrictEqual(acoes(pessoa('x@x.com', 'BLOQUEADO')), [{ action: 'reactivate', label: 'Reativar', step: 'role' }]);
+  assert.deepStrictEqual(acoes(pessoa('x@x.com', 'BLOQUEADO')), [{ action: 'reactivate', label: 'Reativar acesso', icon: 'reactivate', step: 'role' }]);
+  // Só as cinco ações que o servidor já tem (apiSetUser), sem ação nova.
+  const todas = ['PENDENTE', 'ATIVO', 'BLOQUEADO'].flatMap((s) => acoes(pessoa('p@x.com', s)));
+  for (const a of todas) assert.ok(['approve', 'setRole', 'block', 'reactivate'].includes(a.action), a.action);
+  assert.ok(todas.every((a) => a.step), 'toda ação da linha passa por um passo antes de gravar');
   // Administrador fixo e a própria pessoa: sem Alterar nem Bloquear (o servidor também recusa).
   assert.deepStrictEqual(acoes(pessoa('fixo@x.com', 'ATIVO', { role: 'ADMIN', fixedAdmin: true })), []);
   assert.deepStrictEqual(acoes(pessoa('eu@x.com', 'ATIVO', { role: 'ADMIN' }), ' Eu@X.com '), [], 'a própria linha, mesmo com maiúsculas e espaços');
@@ -823,6 +838,44 @@ test('userConfirmText e userActionDoneText: confirmação e resultado de cada a�
   assert.strictEqual(userActionDoneText('add', 'nova@x.com', 'VIEWER'), 'E-mail nova@x.com incluído na lista como Leitor.');
 });
 
+test('userGrantsAdmin e userAdminConfirmText: dar o papel de Administrador pede confirmação', () => {
+  const { userGrantsAdmin, userAdminConfirmText } = loadFrontFunctions(['userGrantsAdmin', 'userAdminConfirmText']);
+  for (const action of ['add', 'approve', 'setRole', 'reactivate']) {
+    assert.strictEqual(userGrantsAdmin(action, 'ADMIN'), true, action + ' com Administrador');
+    assert.strictEqual(userGrantsAdmin(action, 'EDITOR'), false, action + ' com Editor');
+    assert.strictEqual(userGrantsAdmin(action, 'VIEWER'), false, action + ' com Leitor');
+  }
+  assert.strictEqual(userGrantsAdmin('block', 'ADMIN'), false, 'bloquear não dá papel');
+  assert.strictEqual(userGrantsAdmin('add', undefined), false);
+  const textos = {
+    add: 'Incluir nova@x.com como Administrador?',
+    approve: 'Aprovar o pedido de nova@x.com como Administrador?',
+    setRole: 'Dar o papel de Administrador a nova@x.com?',
+    reactivate: 'Reativar o acesso de nova@x.com como Administrador?'
+  };
+  for (const [action, inicio] of Object.entries(textos)) {
+    const t = plain(userAdminConfirmText(action, 'nova@x.com'));
+    assert.ok(t.question.startsWith(inicio), t.question);
+    assert.ok(t.question.includes('administrar os usuários'), 'a pergunta diz o que o papel permite: ' + t.question);
+    assert.ok(!t.question.includes('!'), 'sem ponto de exclamação');
+    assert.strictEqual(t.button, 'Confirmar papel de Administrador');
+  }
+});
+
+test('userActionIcon: ícone decorativo, no traço dos ícones da página', () => {
+  const { userActionIcon } = loadFrontFunctions(['userActionIcon']);
+  const nomes = ['approve', 'refuse', 'role', 'block', 'reactivate'];
+  const desenhos = nomes.map((n) => userActionIcon(n));
+  for (const svg of desenhos) {
+    assert.match(svg, /^<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"/);
+    assert.ok(svg.endsWith('</svg>'));
+    assert.ok(!/#[0-9a-f]{3,6}\b/i.test(svg), 'sem cor escrita: o ícone segue a cor do botão');
+  }
+  assert.strictEqual(new Set(desenhos).size, nomes.length, 'cada ação tem desenho próprio (a cor sozinha não distingue)');
+  assert.strictEqual(userActionIcon('outra'), '');
+  assert.strictEqual(userActionIcon('toString'), '');
+});
+
 test('userRowHtml: texto do servidor escapado e botões só onde cabem', () => {
   const { userRowHtml } = loadFrontFunctions(LINHA_USUARIO);
   const ataque = pessoa('<img src=x onerror=alert(1)>@x.com', 'PENDENTE', { name: '"><script>alert(1)</script>', requestedAt: '05/12/2026 09:30' });
@@ -830,21 +883,39 @@ test('userRowHtml: texto do servidor escapado e botões só onde cabem', () => {
   assert.ok(!/<img|<script/.test(html), 'nada do servidor vira marcação: ' + html);
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;@x.com') && html.includes('&quot;&gt;&lt;script&gt;'), 'e-mail e nome escapados');
   assert.ok(html.includes('data-user-index="3"'), 'a linha guarda só a posição na lista, nunca o e-mail');
-  assert.strictEqual(count(html, '<button'), 3);
+  assert.strictEqual(count(html, '<button'), 2);
   assert.ok(html.includes('id="usersEmail3"'));
-  for (const i of [0, 1, 2]) {
+  for (const i of [0, 1]) {
     assert.ok(html.includes('data-user-action="' + i + '" aria-describedby="usersEmail3"'), 'ação ' + i + ' ligada ao e-mail da linha');
   }
-  assert.ok(html.includes('>Aprovar como Leitor</button>') && html.includes('>Aprovar como Editor</button>') && html.includes('>Recusar</button>'));
+  // Botões só com ícone: nome acessível e dica com o mesmo texto; nenhum texto visível dentro do botão.
+  const botoes = [...html.matchAll(/<button [^>]*>([\s\S]*?)<\/button>/g)];
+  for (const [inteiro, dentro] of botoes) {
+    assert.ok(inteiro.includes('class="btn btn-icon users-icon-btn"'), inteiro);
+    const nome = inteiro.match(/aria-label="([^"]*)"/);
+    const dica = inteiro.match(/title="([^"]*)"/);
+    assert.ok(nome && dica && nome[1] === dica[1], 'aria-label e title iguais: ' + inteiro);
+    assert.match(dentro, /^<svg aria-hidden="true"[\s\S]*<\/svg>$/, 'só o ícone, escondido do leitor de tela');
+  }
+  assert.ok(html.includes('aria-label="Aprovar pedido de acesso" title="Aprovar pedido de acesso"'));
+  assert.ok(html.includes('aria-label="Recusar pedido de acesso" title="Recusar pedido de acesso"'));
+  const ativo = userRowHtml(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' }), 4, ADMIN_FIXO, null);
+  assert.ok(ativo.includes('aria-label="Alterar papel"') && ativo.includes('aria-label="Bloquear acesso"'));
+  assert.ok(userRowHtml(pessoa('x@x.com', 'BLOQUEADO'), 6, ADMIN_FIXO, null).includes('aria-label="Reativar acesso"'));
   // Administrador fixo e a própria pessoa: sem botões.
   assert.strictEqual(count(userRowHtml(pessoa(ADMIN_FIXO, 'ATIVO', { role: 'ADMIN', fixedAdmin: true }), 0, ADMIN_FIXO, null), '<button'), 0);
   assert.strictEqual(count(userRowHtml(pessoa('eu@x.com', 'ATIVO', { role: 'ADMIN' }), 1, 'eu@x.com', null), '<button'), 0);
   // Confirmação de Recusar: pergunta, Voltar e Confirmar recusa, num grupo com nome; as outras ações da linha saem.
-  const recusa = userRowHtml(pessoa('maria@x.com', 'PENDENTE'), 2, ADMIN_FIXO, { index: 2, actionIndex: 2, step: 'confirm' });
+  const recusa = userRowHtml(pessoa('maria@x.com', 'PENDENTE'), 2, ADMIN_FIXO, { index: 2, actionIndex: 1, step: 'confirm' });
   assert.match(recusa, /role="group" aria-labelledby="usersStep2"/);
   assert.ok(recusa.includes('id="usersStep2"') && recusa.includes('Recusar o pedido de maria@x.com?'));
   assert.ok(recusa.includes('data-user-back>Voltar</button>') && recusa.includes('data-user-confirm>Confirmar recusa</button>'));
   assert.ok(!recusa.includes('data-user-action='), 'durante a confirmação, as outras ações da linha saem');
+  // Aprovar: a escolha do papel, só com Leitor e Editor (como no desenho aprovado), começando em Leitor.
+  const aprovar = userRowHtml(pessoa('maria@x.com', 'PENDENTE', { role: 'EDITOR' }), 2, ADMIN_FIXO, { index: 2, actionIndex: 0, step: 'role' });
+  assert.ok(aprovar.includes('>Aprovar o pedido de maria@x.com</p>'));
+  assert.ok(aprovar.includes('<select id="usersRole2" aria-describedby="usersEmail2"><option value="VIEWER" selected>Leitor</option><option value="EDITOR">Editor</option></select>'));
+  assert.ok(aprovar.includes('data-user-confirm>Aprovar</button>') && aprovar.includes('data-user-back>Voltar</button>'));
   // Escolha do papel (Alterar papel): lista com rótulo e o papel atual já escolhido.
   const papel = userRowHtml(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' }), 5, ADMIN_FIXO, { index: 5, actionIndex: 0, step: 'role' });
   assert.ok(papel.includes('<label for="usersRole5">Papel</label>'));
@@ -852,9 +923,23 @@ test('userRowHtml: texto do servidor escapado e botões só onde cabem', () => {
   assert.ok(papel.includes('<option value="EDITOR" selected>Editor</option>'));
   assert.ok(papel.includes('<option value="ADMIN">Administrador</option>') && papel.includes('<option value="VIEWER">Leitor</option>'));
   assert.ok(papel.includes('data-user-confirm>Salvar papel</button>'));
+  // Ao voltar da confirmação de Administrador, a escolha do papel mostra o Administrador ainda escolhido.
+  const devolta = userRowHtml(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' }), 5, ADMIN_FIXO, { index: 5, actionIndex: 0, step: 'role', role: 'ADMIN' });
+  assert.ok(devolta.includes('<option value="ADMIN" selected>Administrador</option>') && devolta.includes('<option value="EDITOR">Editor</option>'));
   // Reativar sugere o papel que a pessoa tinha.
   const reativar = userRowHtml(pessoa('x@x.com', 'BLOQUEADO', { role: 'EDITOR' }), 7, ADMIN_FIXO, { index: 7, actionIndex: 0, step: 'role' });
   assert.ok(reativar.includes('<option value="EDITOR" selected>') && reativar.includes('data-user-confirm>Reativar</button>'));
+  // Confirmação de Administrador: pergunta por extenso, Voltar e Confirmar papel de Administrador, num grupo com nome.
+  const admin = userRowHtml(pessoa('joao@x.com', 'ATIVO', { role: 'EDITOR' }), 5, ADMIN_FIXO, { index: 5, actionIndex: 0, step: 'admin', role: 'ADMIN' });
+  assert.match(admin, /role="group" aria-labelledby="usersStep5"/);
+  assert.ok(admin.includes('id="usersStep5"') && admin.includes('Dar o papel de Administrador a joao@x.com?'));
+  assert.ok(admin.includes('data-user-back>Voltar</button>') && admin.includes('data-user-confirm>Confirmar papel de Administrador</button>'));
+  assert.ok(admin.indexOf('data-user-back') < admin.indexOf('data-user-confirm'), 'Voltar vem antes da confirmação');
+  assert.ok(!admin.includes('<select') && !admin.includes('data-user-action='));
+  const reativarAdmin = userRowHtml(pessoa('x@x.com', 'BLOQUEADO'), 7, ADMIN_FIXO, { index: 7, actionIndex: 0, step: 'admin', role: 'ADMIN' });
+  assert.ok(reativarAdmin.includes('Reativar o acesso de x@x.com como Administrador?'));
+  const ataqueAdmin = userRowHtml(pessoa('<b>@x.com', 'ATIVO'), 8, ADMIN_FIXO, { index: 8, actionIndex: 0, step: 'admin', role: 'ADMIN' });
+  assert.ok(!ataqueAdmin.includes('<b>') && ataqueAdmin.includes('Administrador a &lt;b&gt;@x.com?'), 'e-mail escapado na pergunta');
 });
 
 test('demoProfileFor: o seletor do demo segue o papel', () => {
@@ -875,10 +960,11 @@ test('botão Usuários e a janela só existem na página de quem é administrado
   const tpl = index.match(/<template id="usersTemplate">([\s\S]*?)<\/template>/);
   assert.ok(tpl, 'falta o modelo #usersTemplate');
   const outside = index.replace(tpl[0], '');
-  for (const id of ['btnUsers', 'usersDialog', 'usersStatus']) {
+  for (const id of ['btnUsers', 'usersDialog', 'usersStatus', 'moreRequestsCount', 'usersAddConfirm']) {
     assert.ok(tpl[1].includes('id="' + id + '"'), id + ' fica no modelo');
     assert.ok(!outside.includes('id="' + id + '"'), id + ' não pode existir fora do modelo: quem não é administrador não o tem na página');
   }
+  assert.ok(!outside.includes('more-requests'), 'o aviso do "Mais" não fica na barra de baixo fora do modelo');
   assert.match(tpl[1], /<dialog id="usersDialog"[^>]*aria-labelledby="usersTitle"/, 'janela com nome');
   assert.match(tpl[1], /<h2 id="usersTitle" tabindex="-1">Usuários<\/h2>/, 'o título recebe o foco ao abrir');
   assert.match(tpl[1], /<p id="usersStatus"[^>]*role="status"><\/p>/, 'região de status presente e vazia antes de receber texto');
@@ -895,6 +981,70 @@ test('botão Usuários e a janela só existem na página de quem é administrado
   assert.ok(extractFunctionSource(script, 'renderHeaderAndDemoBanner').includes('syncUsersAdmin();'));
   assert.ok(extractFunctionSource(script, 'mountUsersAdmin').includes("getElementById('usersTemplate')"));
   assert.ok(extractFunctionSource(script, 'unmountUsersAdmin').includes('.remove()'), 'retira o botão e a janela da página');
+});
+
+test('aviso de pedidos no "Mais" do celular: só para administrador, mesma contagem do botão Usuários', () => {
+  const index = readSrc('src/Index.html');
+  const tpl = index.match(/<template id="usersTemplate">([\s\S]*?)<\/template>/)[1];
+  // O número à vista fica escondido do leitor de tela; a frase completa o nome do "Mais".
+  assert.match(tpl, /<span id="moreRequestsCount" class="more-requests hidden"><span class="more-requests-number" aria-hidden="true"><\/span><span class="visually-hidden"><\/span><\/span>/);
+  const script = lf(readSrc('src/AppScript.html'));
+  const mount = extractFunctionSource(script, 'mountUsersAdmin');
+  assert.ok(mount.includes("copy.querySelector('#moreRequestsCount')") && mount.includes('els.btnMore.appendChild(more)'), 'o aviso vai para dentro do "Mais"');
+  const unmount = extractFunctionSource(script, 'unmountUsersAdmin');
+  assert.ok(unmount.includes("getElementById('moreRequestsCount')") && unmount.includes('more.remove()'), 'e sai da página junto com o botão Usuários');
+  assert.ok(extractFunctionSource(script, 'syncUsersAdmin').includes("getElementById('moreRequestsCount')"));
+  // Uma fonte só para os dois avisos, atualizados na mesma função.
+  const render = extractFunctionSource(script, 'renderUsersButton');
+  assert.ok(render.includes('var count = state.meta.pendingAccessRequests;'));
+  assert.ok(render.includes('pendingRequestsText(count)') && render.includes('moreRequestsBadge(count)'));
+  // O nome do botão fica "Mais, 1 pedido de acesso aguardando": a vírgula evita ler "Mais 1 pedido".
+  assert.ok(render.includes("textContent = info.text ? ', ' + info.text : '';"));
+  // Visível só até 720 px, porque fica na barra de baixo; número com pelo menos 12 px.
+  const rule = cssRules(readSrc('src/Styles.html')).find((r) => r.selector === '.more-requests');
+  assert.ok(rule && /position:\s*absolute/.test(rule.body), 'aviso no canto do ícone');
+  const size = rule.body.match(/font-size:\s*(\d+(?:\.\d+)?)px/);
+  assert.ok(size && Number(size[1]) >= 12, 'nenhum texto abaixo de 12 px');
+});
+
+test('dar o papel de Administrador pede confirmação antes de chamar apiSetUser', () => {
+  const index = readSrc('src/Index.html');
+  const tpl = index.match(/<template id="usersTemplate">([\s\S]*?)<\/template>/)[1];
+  // Confirmação do Adicionar: grupo com nome, Voltar antes de confirmar, escondida até ser pedida.
+  assert.match(tpl, /<div id="usersAddConfirm" class="users-step hidden" role="group" aria-labelledby="usersAddConfirmText">/);
+  assert.ok(tpl.includes('<p id="usersAddConfirmText" class="users-step-text"></p>'));
+  assert.ok(tpl.indexOf('id="usersAddBack"') < tpl.indexOf('id="usersAddConfirmButton"'), 'Voltar vem antes da confirmação');
+  assert.ok(tpl.indexOf('</form>') < tpl.indexOf('id="usersAddConfirm"') && tpl.indexOf('id="usersAddConfirm"') < tpl.indexOf('id="usersSections"'),
+    'a confirmação fica logo abaixo do formulário');
+  const script = lf(readSrc('src/AppScript.html'));
+  const bind = extractFunctionSource(script, 'bindUsersDialog');
+  // Adicionar: com Administrador, pergunta e põe o foco em "Voltar", sem chamar o servidor.
+  assert.ok(bind.includes("if (email && userGrantsAdmin('add', role)) {\n        openAddConfirm(email, role);\n        return;\n      }"));
+  const open = bind.slice(bind.indexOf('function openAddConfirm('), bind.indexOf('function closeAddConfirm('));
+  assert.ok(open.includes('addBack.focus();') && !open.includes('run('), 'abre a pergunta com o foco em Voltar e não grava');
+  // Aprovar, Alterar papel e Reativar: com Administrador, passam por um passo "admin", com o foco em "Voltar".
+  assert.ok(bind.includes("if (userGrantsAdmin(confirmed.action, payload.role)) {"));
+  assert.ok(bind.includes("step: 'admin', role: payload.role };") && bind.includes("focusIn(index, '[data-user-back]');"));
+  // Esc volta um passo: da confirmação do Adicionar, do passo "admin" (para a escolha do papel) e dos demais.
+  assert.ok(bind.includes("if (ui.adding && !ui.busy) leaveAddConfirm();\n      else if (ui.editing && !ui.busy) leaveStep();\n      else closeUsers();"));
+  // Esc que o navegador não deixa segurar (dois seguidos, sem clique ou tecla no meio): fecha pelo closeUsers.
+  assert.ok(bind.includes("if (!e.cancelable) {\n        closeUsers();\n        return;\n      }\n      e.preventDefault();"));
+  assert.ok(bind.includes("if (step && step.step === 'admin') {"));
+  // Enquanto grava, as duas perguntas ficam com os botões desativados.
+  assert.ok(bind.includes('[addButton, addBack, addConfirmButton].forEach(function (btn) { btn.disabled = ui.busy; });'));
+});
+
+test('ações da linha só com ícone: 44 px de toque no celular e foco visível', () => {
+  const css = readSrc('src/Styles.html');
+  const mobile = mediaBlocks(css, '(max-width: 720px)').join('\n');
+  const rule = cssRules(mobile).find((r) => r.selector === '.users-icon-btn');
+  assert.ok(rule, 'regra .users-icon-btn no celular');
+  for (const prop of ['width', 'height']) {
+    const m = rule.body.match(new RegExp('(?:^|[;\\s])' + prop + ':\\s*(\\d+)px'));
+    assert.ok(m && Number(m[1]) >= 44, prop + ' de pelo menos 44 px');
+  }
+  // O foco visível vem da regra geral dos botões (contorno dourado), que nenhuma regra dos ícones desfaz.
+  assert.ok(cssRules(css).every((r) => !(r.selector.includes('users-icon-btn') && /outline:\s*(none|0)/.test(r.body))));
 });
 
 test('tela de usuários: servidor, número do botão e atalhos', () => {

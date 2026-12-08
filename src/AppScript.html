@@ -588,6 +588,16 @@
     return isFinite(n) && n > 0 ? 'Pedidos de acesso (' + n + ')' : '';
   }
 
+  /**
+   * Aviso de pedidos no "Mais" do celular: o número visível e a frase que completa o nome do botão para o
+   * leitor de tela ("1 pedido de acesso aguardando"). Sem pedido aguardando, os dois vêm vazios e o aviso some.
+   */
+  function moreRequestsBadge(count) {
+    var n = Math.floor(Number(count));
+    if (!isFinite(n) || n <= 0) return { number: '', text: '' };
+    return { number: String(n), text: n + (n === 1 ? ' pedido de acesso aguardando' : ' pedidos de acesso aguardando') };
+  }
+
   /** Pedidos de acesso aguardando, contados na lista devolvida pelo servidor (administrador fixo nunca é pedido). */
   function countPendingUsers(users) {
     return (users || []).filter(function (user) {
@@ -642,9 +652,10 @@
   }
 
   /**
-   * Ações que a linha de uma pessoa oferece. Nenhuma para administrador fixo e para a própria pessoa
-   * (o servidor também recusa). step 'confirm': pede confirmação antes (Recusar e Bloquear);
-   * step 'role': pede o papel antes (Alterar papel e Reativar).
+   * Ações que a linha de uma pessoa oferece, cada uma num botão só com ícone (label vai no aria-label e no
+   * title). Nenhuma para administrador fixo e para a própria pessoa (o servidor também recusa). Nenhuma age
+   * no primeiro clique: step 'confirm' pede confirmação antes (Recusar e Bloquear); step 'role' pede o
+   * papel antes (Aprovar, Alterar papel e Reativar).
    */
   function userRowActions(user, selfEmail) {
     if (!user || user.fixedAdmin) return [];
@@ -652,19 +663,61 @@
     if (!email || email === String(selfEmail || '').trim().toLowerCase()) return [];
     if (user.status === 'PENDENTE') {
       return [
-        { action: 'approve', role: 'VIEWER', label: 'Aprovar como Leitor' },
-        { action: 'approve', role: 'EDITOR', label: 'Aprovar como Editor' },
-        { action: 'block', label: 'Recusar', step: 'confirm' }
+        { action: 'approve', label: 'Aprovar pedido de acesso', icon: 'approve', step: 'role' },
+        { action: 'block', label: 'Recusar pedido de acesso', icon: 'refuse', step: 'confirm' }
       ];
     }
     if (user.status === 'ATIVO') {
       return [
-        { action: 'setRole', label: 'Alterar papel', step: 'role' },
-        { action: 'block', label: 'Bloquear', step: 'confirm' }
+        { action: 'setRole', label: 'Alterar papel', icon: 'role', step: 'role' },
+        { action: 'block', label: 'Bloquear acesso', icon: 'block', step: 'confirm' }
       ];
     }
-    if (user.status === 'BLOQUEADO') return [{ action: 'reactivate', label: 'Reativar', step: 'role' }];
+    if (user.status === 'BLOQUEADO') return [{ action: 'reactivate', label: 'Reativar acesso', icon: 'reactivate', step: 'role' }];
     return [];
+  }
+
+  /**
+   * Ícone de uma ação da linha, em SVG no traço dos outros ícones da página. Decorativo (aria-hidden):
+   * o nome do botão fica no aria-label e no title. Nome desconhecido não desenha nada.
+   */
+  function userActionIcon(name) {
+    var shapes = {
+      // Aprovar: pessoa com sinal de certo
+      approve: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
+      // Recusar: pessoa com um x
+      refuse: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5M22 8l-5 5"/>',
+      // Alterar papel: lápis
+      role: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+      // Bloquear: cadeado fechado
+      block: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+      // Reativar: cadeado aberto
+      reactivate: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.75-1.4"/>'
+    };
+    if (!Object.prototype.hasOwnProperty.call(shapes, name)) return '';
+    return '<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' +
+      shapes[name] + '</svg>';
+  }
+
+  /** Ação que dá o papel de Administrador (Adicionar, Aprovar, Alterar papel ou Reativar): pede confirmação antes de gravar. */
+  function userGrantsAdmin(action, role) {
+    return role === 'ADMIN' && ['add', 'approve', 'setRole', 'reactivate'].indexOf(action) !== -1;
+  }
+
+  /** Pergunta e botão da confirmação de quem vai receber o papel de Administrador. */
+  function userAdminConfirmText(action, email) {
+    var who = String(email || '');
+    var questions = {
+      add: 'Incluir ' + who + ' como Administrador?',
+      approve: 'Aprovar o pedido de ' + who + ' como Administrador?',
+      setRole: 'Dar o papel de Administrador a ' + who + '?',
+      reactivate: 'Reativar o acesso de ' + who + ' como Administrador?'
+    };
+    var question = Object.prototype.hasOwnProperty.call(questions, action) ? questions[action] : questions.setRole;
+    return {
+      question: question + ' O papel de Administrador permite administrar os usuários: aprovar e recusar pedidos, trocar papéis, bloquear e reativar acessos.',
+      button: 'Confirmar papel de Administrador'
+    };
   }
 
   /** O que a linha diz abaixo do e-mail (meta) e, quando a linha não tem ações, por quê (note). */
@@ -720,8 +773,10 @@
 
   /**
    * Linha de uma pessoa na tela de usuários. Texto do servidor sempre por escapeHtml; nos atributos, só a
-   * posição da pessoa na lista (nunca o e-mail). editing: null (botões de ação) ou { actionIndex, step },
-   * com step 'confirm' (pergunta de Recusar ou Bloquear) ou 'role' (escolha do papel de Alterar papel ou Reativar).
+   * posição da pessoa na lista (nunca o e-mail). editing: null (botões de ação, só com ícone) ou
+   * { actionIndex, step, role }, com step 'confirm' (pergunta de Recusar ou Bloquear), 'role' (escolha do
+   * papel de Aprovar, Alterar papel ou Reativar; role, se vier, é o papel já escolhido) ou 'admin'
+   * (pergunta antes de dar o papel de Administrador).
    */
   function userRowHtml(user, index, selfEmail, editing) {
     var detail = userRowDetail(user, selfEmail);
@@ -735,8 +790,8 @@
       (detail.meta ? '<span class="users-meta">' + escapeHtml(detail.meta) + '</span>' : '') +
       (detail.note ? '<span class="users-note">' + escapeHtml(detail.note) + '</span>' : '') +
       '</div>';
-    if (chosen && editing.step === 'confirm') {
-      var confirmText = userConfirmText(user);
+    if (chosen && (editing.step === 'confirm' || editing.step === 'admin')) {
+      var confirmText = editing.step === 'admin' ? userAdminConfirmText(chosen.action, user.email) : userConfirmText(user);
       html += '<div class="users-step" role="group" aria-labelledby="' + stepId + '">' +
         '<p class="users-step-text" id="' + stepId + '">' + escapeHtml(confirmText.question) + '</p>' +
         '<div class="users-actions">' +
@@ -744,23 +799,30 @@
         '<button type="button" class="btn btn-sm btn-primary" data-user-confirm>' + escapeHtml(confirmText.button) + '</button>' +
         '</div></div>';
     } else if (chosen && editing.step === 'role') {
+      var approve = chosen.action === 'approve';
       var reactivate = chosen.action === 'reactivate';
-      var current = userRoleLabel(user.role) ? user.role : 'VIEWER';
-      var options = ['VIEWER', 'EDITOR', 'ADMIN'].map(function (role) {
+      // Aprovar oferece Leitor e Editor, como no desenho aprovado; Alterar papel e Reativar, os três papéis.
+      var roles = approve ? ['VIEWER', 'EDITOR'] : ['VIEWER', 'EDITOR', 'ADMIN'];
+      var current = roles.indexOf(editing.role) !== -1 ? editing.role
+        : (!approve && roles.indexOf(user.role) !== -1 ? user.role : 'VIEWER');
+      var options = roles.map(function (role) {
         return '<option value="' + role + '"' + (role === current ? ' selected' : '') + '>' + userRoleLabel(role) + '</option>';
       }).join('');
+      var lead = approve ? 'Aprovar o pedido de ' : (reactivate ? 'Reativar o acesso de ' : 'Alterar o papel de ');
       html += '<div class="users-step" role="group" aria-labelledby="' + stepId + '">' +
-        '<p class="users-step-text" id="' + stepId + '">' + (reactivate ? 'Reativar o acesso de ' : 'Alterar o papel de ') + escapeHtml(user.email) + '</p>' +
+        '<p class="users-step-text" id="' + stepId + '">' + lead + escapeHtml(user.email) + '</p>' +
         '<div class="users-step-row">' +
         '<div class="field-group"><label for="usersRole' + index + '">Papel</label>' +
         '<select id="usersRole' + index + '" aria-describedby="' + emailId + '">' + options + '</select></div>' +
         '<div class="users-actions">' +
         '<button type="button" class="btn btn-sm" data-user-back>Voltar</button>' +
-        '<button type="button" class="btn btn-sm btn-primary" data-user-confirm>' + (reactivate ? 'Reativar' : 'Salvar papel') + '</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-user-confirm>' + (approve ? 'Aprovar' : (reactivate ? 'Reativar' : 'Salvar papel')) + '</button>' +
         '</div></div></div>';
     } else if (actions.length) {
       html += '<div class="users-actions">' + actions.map(function (action, i) {
-        return '<button type="button" class="btn btn-sm" data-user-action="' + i + '" aria-describedby="' + emailId + '">' + escapeHtml(action.label) + '</button>';
+        var label = escapeHtml(action.label);
+        return '<button type="button" class="btn btn-icon users-icon-btn" data-user-action="' + i + '" aria-describedby="' + emailId + '"' +
+          ' aria-label="' + label + '" title="' + label + '">' + userActionIcon(action.icon) + '</button>';
       }).join('') + '</div>';
     }
     return html + '</li>';
@@ -2449,19 +2511,33 @@
     return Boolean(dialog && dialog.open);
   }
 
-  /** Número de pedidos no botão "Usuários" (some quando não há pedido aguardando). */
+  /**
+   * Número de pedidos no botão "Usuários" e, no celular, no "Mais" (a mesma contagem, atualizada junto);
+   * os dois avisos somem quando não há pedido aguardando.
+   */
   function renderUsersButton() {
+    var count = state.meta.pendingAccessRequests;
     var badge = document.getElementById('usersRequestsCount');
-    if (!badge) return;
-    var text = pendingRequestsText(state.meta.pendingAccessRequests);
-    badge.textContent = text;
-    badge.classList.toggle('hidden', !text);
+    if (badge) {
+      var text = pendingRequestsText(count);
+      badge.textContent = text;
+      badge.classList.toggle('hidden', !text);
+    }
+    var more = document.getElementById('moreRequestsCount');
+    if (more) {
+      var info = moreRequestsBadge(count);
+      more.querySelector('.more-requests-number').textContent = info.number;
+      // A vírgula separa do "Mais": o nome fica "Mais, 1 pedido de acesso aguardando" (e não "Mais 1 pedido…").
+      more.querySelector('.visually-hidden').textContent = info.text ? ', ' + info.text : '';
+      more.classList.toggle('hidden', !info.number);
+    }
   }
 
-  /** Cria o botão e a janela para administrador; retira os dois quando o acesso deixa de ser de administrador. */
+  /** Cria o botão, o aviso do "Mais" e a janela para administrador; retira os três quando o acesso deixa de ser de administrador. */
   function syncUsersAdmin() {
     var isAdmin = Boolean(state.userAccess && state.userAccess.isAdmin);
-    var mounted = Boolean(document.getElementById('btnUsers') || document.getElementById('usersDialog'));
+    var mounted = Boolean(document.getElementById('btnUsers') || document.getElementById('usersDialog') ||
+      document.getElementById('moreRequestsCount'));
     if (!isAdmin) {
       if (mounted) unmountUsersAdmin();
       return;
@@ -2476,9 +2552,12 @@
     if (!template || !template.content || !catalog) return;
     var copy = template.content.cloneNode(true);
     var button = copy.querySelector('#btnUsers');
+    var more = copy.querySelector('#moreRequestsCount');
     var dialog = copy.querySelector('#usersDialog');
     // O botão fica no rodapé da barra lateral, antes do Sair; a janela, ao lado da "Gerenciar listas".
     els.sidebarFooter.insertBefore(button, els.sidebarFooter.querySelector('.topbar-actions'));
+    // No celular, o aviso de pedidos fica no próprio "Mais", visível sem abrir o painel.
+    els.btnMore.appendChild(more);
     catalog.parentNode.insertBefore(dialog, catalog.nextSibling);
     bindUsersDialog(button, dialog);
   }
@@ -2486,15 +2565,18 @@
   function unmountUsersAdmin() {
     var dialog = document.getElementById('usersDialog');
     var button = document.getElementById('btnUsers');
+    var more = document.getElementById('moreRequestsCount');
     if (dialog) {
       if (dialog.open) dialog.close();
       dialog.remove();
     }
     if (button) button.remove();
+    if (more) more.remove();
   }
 
   function bindUsersDialog(button, dialog) {
-    var ui = { users: [], editing: null, busy: false };
+    // editing: o passo aberto numa linha; adding: o e-mail e o papel à espera da confirmação de Administrador no Adicionar.
+    var ui = { users: [], editing: null, adding: null, busy: false };
     var find = function (id) { return dialog.querySelector('#' + id); };
     var title = find('usersTitle');
     var status = find('usersStatus');
@@ -2503,6 +2585,10 @@
     var emailInput = find('usersAddEmail');
     var roleSelect = find('usersAddRole');
     var addButton = find('usersAddSubmit');
+    var addConfirm = find('usersAddConfirm');
+    var addConfirmText = find('usersAddConfirmText');
+    var addConfirmButton = find('usersAddConfirmButton');
+    var addBack = find('usersAddBack');
     var selfEmail = function () { return state.userAccess.email; };
 
     function setStatus(text, isError) {
@@ -2512,7 +2598,7 @@
 
     function applyBusy() {
       Array.prototype.forEach.call(sections.querySelectorAll('button'), function (btn) { btn.disabled = ui.busy; });
-      addButton.disabled = ui.busy;
+      [addButton, addBack, addConfirmButton].forEach(function (btn) { btn.disabled = ui.busy; });
     }
 
     function render() {
@@ -2627,12 +2713,61 @@
       });
     }
 
-    // Sai da confirmação ou da escolha do papel e devolve o foco ao botão que a abriu.
+    // Sai da confirmação ou da escolha do papel e devolve o foco ao botão que a abriu. Da confirmação
+    // de Administrador, volta à escolha do papel, com o Administrador ainda escolhido.
     function leaveStep() {
       var step = ui.editing;
+      if (step && step.step === 'admin') {
+        ui.editing = { index: step.index, actionIndex: step.actionIndex, step: 'role', role: step.role };
+        render();
+        focusIn(step.index, 'select');
+        return;
+      }
       ui.editing = null;
       render();
       if (step) focusIn(step.index, '[data-user-action="' + step.actionIndex + '"]');
+    }
+
+    // Adicionar com o papel de Administrador pede confirmação antes, como Bloquear: o foco vai para
+    // "Voltar", e um Enter repetido nunca confirma. Guarda o e-mail e o papel do momento do pedido.
+    function openAddConfirm(email, role) {
+      if (ui.editing) {
+        ui.editing = null;
+        render();
+      }
+      ui.adding = { email: email, role: role };
+      var text = userAdminConfirmText('add', email);
+      addConfirmText.textContent = text.question;
+      addConfirmButton.textContent = text.button;
+      addConfirm.classList.remove('hidden');
+      setStatus('');
+      addBack.focus();
+    }
+
+    function closeAddConfirm() {
+      ui.adding = null;
+      addConfirm.classList.add('hidden');
+    }
+
+    // Voltar (ou Esc) na confirmação do Adicionar: some a pergunta e o foco volta ao Adicionar.
+    function leaveAddConfirm() {
+      closeAddConfirm();
+      addButton.focus();
+    }
+
+    function addUser(email, role) {
+      run({ email: email, action: 'add', role: role }, userActionDoneText('add', email, role), function (ok) {
+        closeAddConfirm();
+        if (ok) {
+          emailInput.value = '';
+          emailInput.removeAttribute('aria-invalid');
+          emailInput.removeAttribute('aria-describedby');
+        } else {
+          emailInput.setAttribute('aria-invalid', 'true');
+          emailInput.setAttribute('aria-describedby', 'usersStatus');
+        }
+        emailInput.focus();
+      });
     }
 
     sections.addEventListener('click', function (e) {
@@ -2663,6 +2798,16 @@
             return;
           }
           payload.role = select.value;
+          if (userGrantsAdmin(confirmed.action, payload.role)) {
+            // Dar o papel de Administrador pede confirmação antes de gravar, com o foco em "Voltar".
+            ui.editing = { index: index, actionIndex: step.actionIndex, step: 'admin', role: payload.role };
+            setStatus('');
+            render();
+            focusIn(index, '[data-user-back]');
+            return;
+          }
+        } else if (step.step === 'admin') {
+          payload.role = step.role;
         }
         run(payload, userActionDoneText(confirmed.action, user.email, payload.role, user.status), function (ok) {
           if (ok) focusUser(user.email);
@@ -2674,9 +2819,10 @@
       var actionIndex = Number(btn.getAttribute('data-user-action'));
       var chosen = actions[actionIndex];
       if (!chosen) return;
+      closeAddConfirm();
       if (chosen.step) {
-        // Recusar e Bloquear pedem confirmação; Alterar papel e Reativar pedem o papel. O foco vai para
-        // "Voltar" (a confirmação nunca se aceita com um Enter repetido) ou para a lista de papéis.
+        // Recusar e Bloquear pedem confirmação; Aprovar, Alterar papel e Reativar pedem o papel. O foco vai
+        // para "Voltar" (a confirmação nunca se aceita com um Enter repetido) ou para a lista de papéis.
         ui.editing = { index: index, actionIndex: actionIndex, step: chosen.step };
         setStatus('');
         render();
@@ -2696,22 +2842,34 @@
       // Sem conferência aqui: o servidor valida o e-mail, e o erro dele aparece na janela.
       var email = emailInput.value.trim().toLowerCase();
       var role = roleSelect.value;
-      run({ email: email, action: 'add', role: role }, userActionDoneText('add', email, role), function (ok) {
-        if (ok) {
-          emailInput.value = '';
-          emailInput.removeAttribute('aria-invalid');
-          emailInput.removeAttribute('aria-describedby');
-        } else {
-          emailInput.setAttribute('aria-invalid', 'true');
-          emailInput.setAttribute('aria-describedby', 'usersStatus');
-        }
-        emailInput.focus();
-      });
+      // Com o papel de Administrador, pergunta antes (sem e-mail, o servidor recusa e ninguém recebe o papel).
+      if (email && userGrantsAdmin('add', role)) {
+        openAddConfirm(email, role);
+        return;
+      }
+      closeAddConfirm();
+      addUser(email, role);
     });
 
+    addConfirmButton.addEventListener('click', function () {
+      if (!ui.adding || ui.busy) return;
+      addUser(ui.adding.email, ui.adding.role);
+    });
+
+    addBack.addEventListener('click', function () {
+      if (ui.busy) return;
+      leaveAddConfirm();
+    });
+
+    // Mudar o e-mail ou o papel depois de pedir o Adicionar desfaz a pergunta: ela valia para o que estava escrito.
     emailInput.addEventListener('input', function () {
       emailInput.removeAttribute('aria-invalid');
       emailInput.removeAttribute('aria-describedby');
+      if (ui.adding) closeAddConfirm();
+    });
+
+    roleSelect.addEventListener('change', function () {
+      if (ui.adding) closeAddConfirm();
     });
 
     button.addEventListener('click', function () {
@@ -2719,6 +2877,7 @@
       // No celular, o "Mais" fecha antes: ao fechar a janela, o foco volta ao "Mais".
       if (els.appShell.classList.contains('is-more-open')) setMoreOpen(false, false);
       ui.editing = null;
+      closeAddConfirm();
       sections.classList.add('hidden');
       // O formulário abre vazio e com o menor papel.
       roleSelect.value = 'VIEWER';
@@ -2738,16 +2897,24 @@
         ui.editing = null;
         render();
       }
+      closeAddConfirm();
       var target = canReceiveFocus(button) ? button : (canReceiveFocus(els.btnMore) ? els.btnMore : els.pageTitle);
       target.focus();
     }
 
     find('closeUsers').addEventListener('click', closeUsers);
 
-    // Esc na confirmação ou na escolha do papel só volta um passo; fora delas, fecha a janela.
+    // Esc numa confirmação ou na escolha do papel só volta um passo; fora delas, fecha a janela.
+    // O navegador não deixa a página segurar dois Esc seguidos sem um clique ou tecla no meio (o "cancel"
+    // chega sem poder ser cancelado): aí a janela fecha mesmo, sem gravar nada, e o foco volta pelo closeUsers.
     dialog.addEventListener('cancel', function (e) {
+      if (!e.cancelable) {
+        closeUsers();
+        return;
+      }
       e.preventDefault();
-      if (ui.editing && !ui.busy) leaveStep();
+      if (ui.adding && !ui.busy) leaveAddConfirm();
+      else if (ui.editing && !ui.busy) leaveStep();
       else closeUsers();
     });
   }

@@ -24,7 +24,7 @@ Agenda web de prazos da controladoria jurídica do escritório (direito bancári
 
 1. **Dados reais nunca entram no projeto.** A planilha do escritório, exportações dela, nomes de clientes e números de processos reais ficam só no Google Drive. `sample-data/` guarda só dados fictícios.
 2. **Credenciais nunca entram no repositório nem vão para modelos de fora.** `.clasp.json`, `.clasprc.json`, `.env*`, tokens, chaves e os demais arquivos que o `.gitignore` bloqueia como segredo. As pontes do conserto recusam esses arquivos pelo nome, antes de lê-los.
-3. **Nada se publica sem pedido do usuário.** `clasp push` e `deploy`, nova implantação ou nova versão do App da Web no Apps Script, push em `main` (que dispara a publicação no GitHub Pages) e mudanças nas configurações do GitHub ou do Google Cloud só quando ele pedir.
+3. **Nada se publica sem pedido do usuário.** `clasp push` e `deploy`, nova implantação ou nova versão do App da Web no Apps Script, push em `main` (que dispara a publicação no GitHub Pages) e mudanças nas configurações do GitHub ou do Google Cloud só quando ele pedir. Enquanto a agenda estiver em `edwardgruber.github.io`, não se publica outro site do GitHub Pages com scripts de fora nessa conta, porque ele leria a sessão guardada no navegador (risco aceito pelo usuário em 2026-12-08, com essa regra; detalhe no `README.md`).
 4. **Commit e push só quando o usuário pedir** (ver Versionamento).
 5. **`src/` é exatamente o que vai para o Apps Script**: só código do app.
 6. **Mudança no app termina com `npm test` passando.** Vale para `src/`, `local-demo/`, `pages/`, `tests/`, `sample-data/` e `package.json`. Mudança de comportamento do app atualiza o `README.md` na mesma passagem.

@@ -475,12 +475,15 @@
   </dialog>
 
   <!-- Tela de usuários (login próprio): modelo que o script copia para a página só quando o acesso é de
-       administrador, e retira quando deixa de ser. Para quem não é administrador, o botão e a janela não existem. -->
+       administrador, e retira quando deixa de ser. Para quem não é administrador, o botão, o aviso do "Mais"
+       e a janela não existem. -->
   <template id="usersTemplate">
     <button type="button" id="btnUsers" class="btn btn-side btn-users" aria-haspopup="dialog" aria-controls="usersDialog">
       <span>Usuários</span>
       <span id="usersRequestsCount" class="users-requests hidden"></span>
     </button>
+    <!-- Celular: aviso de pedidos de acesso no próprio "Mais" (o número à vista; a frase completa o nome do botão) -->
+    <span id="moreRequestsCount" class="more-requests hidden"><span class="more-requests-number" aria-hidden="true"></span><span class="visually-hidden"></span></span>
     <dialog id="usersDialog" aria-labelledby="usersTitle">
       <div class="catalog-shell">
         <div class="catalog-header">
@@ -502,6 +505,14 @@
             </div>
             <button type="submit" id="usersAddSubmit" class="btn btn-primary">Adicionar</button>
           </form>
+          <!-- Adicionar com o papel de Administrador pergunta antes de gravar (texto montado pelo script) -->
+          <div id="usersAddConfirm" class="users-step hidden" role="group" aria-labelledby="usersAddConfirmText">
+            <p id="usersAddConfirmText" class="users-step-text"></p>
+            <div class="users-actions">
+              <button type="button" id="usersAddBack" class="btn btn-sm">Voltar</button>
+              <button type="button" id="usersAddConfirmButton" class="btn btn-sm btn-primary">Confirmar papel de Administrador</button>
+            </div>
+          </div>
           <div id="usersSections" class="users-sections hidden">
             <section aria-labelledby="usersPendingTitle">
               <h3 id="usersPendingTitle" class="users-section-title">Pedidos de acesso</h3>
