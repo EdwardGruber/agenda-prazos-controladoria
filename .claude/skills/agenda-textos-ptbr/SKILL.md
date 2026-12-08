@@ -52,6 +52,7 @@ Os exemplos entre aspas nesta seção são ilustrativos, salvo o que vem marcado
 - **Estado vazio:** diz por que está vazio e, se houver, o próximo passo. Texto do app: "Nenhum prazo em atenção para esta data".
 - **Confirmação antes de gravar:** nomeia a ação e a consequência. Texto do app: "Confirmar gravação na planilha".
 - **Aviso de demonstração:** sempre deixa claro que os dados são fictícios.
+- **Política de privacidade** (`pages/privacidade.html`): texto aprovado pelo usuário em 2026-12-08 e conferido palavra por palavra pelo teste de `tests/pages.test.js`. Só muda com a decisão expressa dele, mesmo para melhorar a redação. O link do login se chama "Política de privacidade".
 
 ## Textos acessíveis
 

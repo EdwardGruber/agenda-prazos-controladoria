@@ -6,8 +6,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
-const { buildConfig, configScript } = require('../pages/build.js');
+const { buildConfig, configScript, PAGES_FILES } = require('../pages/build.js');
 
 const API_URL = 'https://script.google.com/macros/s/implantacao-teste/exec';
 const SESSION_KEY = 'agenda.sessao';
@@ -287,4 +288,84 @@ test('build: a configuração tem só clientId e apiUrl; no GitHub Actions o end
     assert.throws(() => buildConfig({ ...ci, APPS_SCRIPT_WEBAPP_URL: url }), /APPS_SCRIPT_WEBAPP_URL/, String(url));
   }
   assert.throws(() => buildConfig({ GITHUB_ACTIONS: 'true', APPS_SCRIPT_WEBAPP_URL: API_URL }), /GOOGLE_CLIENT_ID/);
+});
+
+/* -------------------- Política de privacidade (pedida pelo Google na tela de consentimento) -------------------- */
+
+const PRIVACY_PAGE = 'privacidade.html';
+const PRIVACY_TITLE = 'Política de privacidade — Agenda de Prazos';
+const PRIVACY_EMAIL = 'reservamarianevolpato@gmail.com';
+// Texto aprovado pelo usuário em 2026-12-08: só muda com a decisão dele.
+const PRIVACY_TEXT = [
+  PRIVACY_TITLE,
+  'Esta página explica quais dados a Agenda de Prazos da controladoria de Mariane Spanhol Volpato recebe e guarda de quem a utiliza. A agenda é uma ferramenta interna do escritório, de uso restrito à equipe autorizada.',
+  'Quais dados recebemos',
+  'Para entrar, a pessoa usa a própria conta Google. O Google informa à agenda o nome e o endereço de e-mail dessa conta, que servem apenas para identificar quem está entrando. A agenda não recebe a senha e não tem acesso a e-mails, arquivos, contatos nem a qualquer outro conteúdo da conta Google.',
+  'O que guardamos',
+  'O e-mail, o nome, o papel (Leitor, Editor ou Administrador) e a situação do acesso de cada pessoa, com a data do pedido e da decisão e o e-mail do administrador que decidiu.',
+  'O e-mail de quem fez cada alteração na agenda, no histórico de alterações.',
+  'Esses registros ficam na planilha do escritório, no Google Planilhas.',
+  'O que fica no aparelho',
+  'Depois da entrada, o navegador guarda uma sessão, válida por até 30 dias, para que a pessoa não precise entrar de novo a cada visita. O botão "Sair" apaga essa sessão do aparelho. A agenda não usa cookies de publicidade nem ferramentas de rastreamento.',
+  'Com quem compartilhamos',
+  'Com ninguém. Os dados não são vendidos, cedidos nem usados para publicidade. Eles são tratados nos serviços do Google que o escritório utiliza (Google Planilhas e Google Apps Script) e a página é hospedada no GitHub Pages.',
+  'Por quanto tempo',
+  'Os dados de acesso são mantidos enquanto a pessoa fizer parte da equipe autorizada. O histórico de alterações é mantido como registro do trabalho do escritório.',
+  'Seus direitos e contato',
+  'Para consultar, corrigir ou pedir a exclusão dos seus dados, ou tirar dúvidas sobre esta política, escreva para ' + PRIVACY_EMAIL + '.',
+  'Última atualização: 8 de dezembro de 2026.'
+].join(' ');
+
+test('política de privacidade: página em pt-BR com título, texto aprovado, contato e volta para a agenda', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'pages', PRIVACY_PAGE), 'utf8');
+  assert.match(html, /^<!doctype html>\s*<html lang="pt-BR">/i);
+  assert.ok(html.includes('<title>' + PRIVACY_TITLE + '</title>'), 'título da página');
+  assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, 'um só <h1>');
+  // No <h1>, o espaço antes do travessão não quebra: a linha seguinte não começa por "—".
+  assert.ok(html.includes('<h1>' + PRIVACY_TITLE.replace(' —', '&nbsp;—') + '</h1>'), '<h1> com o título');
+  assert.deepEqual([...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]), [
+    'Quais dados recebemos', 'O que guardamos', 'O que fica no aparelho',
+    'Com quem compartilhamos', 'Por quanto tempo', 'Seus direitos e contato'
+  ], 'seções em <h2>, na ordem do texto aprovado');
+  assert.ok(html.includes('<a href="mailto:' + PRIVACY_EMAIL + '">' + PRIVACY_EMAIL + '</a>'), 'e-mail de contato como link mailto:');
+  assert.match(html, /<a class="back" href="\.\/">[^<]*<span aria-hidden="true">←<\/span> Voltar para a agenda<\/a>/, 'link de volta para a agenda');
+  assert.ok(html.includes('<time datetime="2026-12-08">8 de dezembro de 2026</time>'), 'data da última atualização');
+
+  // O texto visível do cartão (sem o emblema decorativo) é exatamente o aprovado.
+  const main = html.match(/<main>([\s\S]*)<\/main>/);
+  assert.ok(main, 'falta o <main>');
+  const text = main[1]
+    .replace(/<(\w+)[^>]*aria-hidden="true"[^>]*>[^<]*<\/\1>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  assert.equal(text, PRIVACY_TEXT);
+});
+
+test('política de privacidade: autônoma, sem script e sem endereço de fora', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'pages', PRIVACY_PAGE), 'utf8');
+  assert.ok(!/<script/i.test(html), 'sem <script>');
+  assert.ok(!/<[^>]+\son[a-z]+\s*=/i.test(html), 'sem manipulador de evento em atributo');
+  assert.ok(!/<(link|img|iframe|object|embed|form|base|meta http-equiv)\b/i.test(html), 'nada carregado de outro arquivo');
+  assert.ok(!/@import|url\(/i.test(html), 'o CSS não carrega nada');
+  assert.ok(!html.includes('//'), 'nenhum endereço com // (http, https ou relativo ao protocolo)');
+  const urls = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(urls, ['./', 'mailto:' + PRIVACY_EMAIL], 'só a volta para a agenda e o e-mail de contato');
+});
+
+test('build: a política de privacidade vai para dist/ com os outros arquivos de pages/', () => {
+  assert.ok(PAGES_FILES.includes(PRIVACY_PAGE), 'o build copia ' + PRIVACY_PAGE);
+  for (const name of PAGES_FILES) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'pages', name)), 'pages/' + name + ' não existe');
+  }
+});
+
+test('login: link para a política de privacidade no rodapé do cartão', () => {
+  const login = fs.readFileSync(require.resolve('../pages/login.html'), 'utf8');
+  const link = '<p class="login-links"><a href="./' + PRIVACY_PAGE + '">Política de privacidade</a></p>';
+  assert.equal(login.split(link).length - 1, 1, 'um link normal para ' + PRIVACY_PAGE);
+  const at = login.indexOf(link);
+  assert.ok(at > login.indexOf('<p class="login-footnote">'), 'depois da nota do rodapé');
+  assert.ok(at > login.indexOf('<div class="login-card">') && at < login.lastIndexOf('</div>'), 'dentro do cartão de login');
 });

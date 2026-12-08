@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Política de privacidade — Agenda de Prazos</title>
+  <style>
+    /* Página pública da política de privacidade, com o link pedido pelo Google na tela de consentimento.
+       Sem script e sem recurso de fora. Os tokens repetem os valores do :root de src/Styles.html
+       (tests/interface.test.js confere); sem as fontes do Google, valem as alternativas da mesma pilha. */
+    :root {
+      --bg-canvas: #eef1f4;
+      --bg-surface: #ffffff;
+      --border: #dde3e8;
+      --navy: #1c3f53;
+      --text-primary: #1d1d1f;
+      --text-secondary: #5c6670;
+      --text-muted: #646c75;
+      --brand: #93784a;
+      --sidebar-bg: #15303f;
+      --sidebar-active: #c9b48a;
+      --shadow-float: 0 16px 40px rgba(21, 48, 63, 0.14);
+      --radius-card: 12px;
+      --radius-control: 10px;
+      --radius-sm: 8px;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-serif: "Source Serif 4", Georgia, serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-wrap: break-word;
+    }
+
+    .page {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 24px 48px;
+    }
+
+    /* "Voltar para a agenda": 44 px de toque; --text-secondary tem 5,16:1 sobre o fundo */
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      margin-bottom: 8px;
+      color: var(--text-secondary);
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: var(--radius-sm);
+    }
+
+    .back:hover {
+      color: var(--navy);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* O cartão do login: branco, contorno, cantos de cartão e a sombra do que flutua */
+    main {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 40px 44px 36px;
+      box-shadow: var(--shadow-float);
+    }
+
+    /* Emblema "MV", igual ao do login */
+    .emblem {
+      width: 44px;
+      height: 44px;
+      margin-bottom: 22px;
+      border-radius: var(--radius-control);
+      background: var(--sidebar-bg);
+      border: 1.5px solid var(--sidebar-active);
+      color: var(--sidebar-active);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: 0.02em;
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-family: var(--font-serif);
+      font-weight: 600;
+      font-size: 30px;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+      color: var(--navy);
+      text-wrap: balance;
+    }
+
+    h2 {
+      margin: 32px 0 8px;
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--navy);
+      text-wrap: balance;
+    }
+
+    p,
+    ul {
+      margin: 0 0 12px;
+    }
+
+    ul {
+      padding-left: 1.25em;
+    }
+
+    li + li {
+      margin-top: 6px;
+    }
+
+    li::marker {
+      color: var(--text-muted);
+    }
+
+    /* Link no meio do texto: sublinhado, para não depender só da cor */
+    main a {
+      color: var(--navy);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      overflow-wrap: anywhere;
+    }
+
+    main a:hover {
+      text-decoration-thickness: 2px;
+    }
+
+    /* Foco no dourado, como na agenda (4,18:1 sobre branco e 3,69:1 sobre o fundo) */
+    a:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+
+    .updated {
+      margin: 28px 0 0;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 720px) {
+      .page {
+        padding: 8px 12px 32px;
+      }
+
+      main {
+        padding: 24px 20px;
+      }
+
+      h1 {
+        font-size: 24px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <a class="back" href="./"><span aria-hidden="true">←</span> Voltar para a agenda</a>
+    </header>
+    <main>
+      <div class="emblem" aria-hidden="true">MV</div>
+      <h1>Política de privacidade&nbsp;— Agenda de Prazos</h1>
+      <p>Esta página explica quais dados a Agenda de Prazos da controladoria de Mariane Spanhol Volpato recebe e guarda de quem a utiliza. A agenda é uma ferramenta interna do escritório, de uso restrito à equipe autorizada.</p>
+
+      <section>
+        <h2>Quais dados recebemos</h2>
+        <p>Para entrar, a pessoa usa a própria conta Google. O Google informa à agenda o nome e o endereço de e-mail dessa conta, que servem apenas para identificar quem está entrando. A agenda não recebe a senha e não tem acesso a e-mails, arquivos, contatos nem a qualquer outro conteúdo da conta Google.</p>
+      </section>
+
+      <section>
+        <h2>O que guardamos</h2>
+        <ul>
+          <li>O e-mail, o nome, o papel (Leitor, Editor ou Administrador) e a situação do acesso de cada pessoa, com a data do pedido e da decisão e o e-mail do administrador que decidiu.</li>
+          <li>O e-mail de quem fez cada alteração na agenda, no histórico de alterações.</li>
+        </ul>
+        <p>Esses registros ficam na planilha do escritório, no Google Planilhas.</p>
+      </section>
+
+      <section>
+        <h2>O que fica no aparelho</h2>
+        <p>Depois da entrada, o navegador guarda uma sessão, válida por até 30 dias, para que a pessoa não precise entrar de novo a cada visita. O botão "Sair" apaga essa sessão do aparelho. A agenda não usa cookies de publicidade nem ferramentas de rastreamento.</p>
+      </section>
+
+      <section>
+        <h2>Com quem compartilhamos</h2>
+        <p>Com ninguém. Os dados não são vendidos, cedidos nem usados para publicidade. Eles são tratados nos serviços do Google que o escritório utiliza (Google Planilhas e Google Apps Script) e a página é hospedada no GitHub Pages.</p>
+      </section>
+
+      <section>
+        <h2>Por quanto tempo</h2>
+        <p>Os dados de acesso são mantidos enquanto a pessoa fizer parte da equipe autorizada. O histórico de alterações é mantido como registro do trabalho do escritório.</p>
+      </section>
+
+      <section>
+        <h2>Seus direitos e contato</h2>
+        <p>Para consultar, corrigir ou pedir a exclusão dos seus dados, ou tirar dúvidas sobre esta política, escreva para <a href="mailto:reservamarianevolpato@gmail.com">reservamarianevolpato@gmail.com</a>.</p>
+      </section>
+
+      <p class="updated">Última atualização: <time datetime="2026-12-08">8 de dezembro de 2026</time>.</p>
+    </main>
+  </div>
+</body>
+</html>

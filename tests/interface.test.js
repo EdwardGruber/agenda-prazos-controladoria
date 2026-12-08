@@ -351,6 +351,38 @@ test('login sem maiúsculas forçadas e sem regra sem uso', () => {
   assert.ok(!rules.some((r) => r.selector.includes('.login-card h1 em')), 'a regra .login-card h1 em ficou sem uso');
 });
 
+test('link da política de privacidade no login: sublinhado, cor de token e 44 px de toque', () => {
+  const rule = cssRules(readSrc('src/Styles.html')).find((r) => r.selector === '.login-links a');
+  assert.ok(rule, 'falta a regra .login-links a');
+  assert.match(rule.body, /min-height:\s*44px/, 'área de toque de 44 px');
+  assert.match(rule.body, /color:\s*var\(--text-secondary\)/, 'cor do token --text-secondary (5,85:1 sobre branco)');
+  assert.match(rule.body, /text-decoration:\s*underline/, 'sublinhado');
+});
+
+test('política de privacidade: tokens iguais aos do :root, cor só por token e nada abaixo de 12 px', () => {
+  const root = cssRules(readSrc('src/Styles.html')).find((r) => r.selector === ':root');
+  const style = readSrc('pages/privacidade.html').match(/<style>([\s\S]*?)<\/style>/);
+  assert.ok(style, 'a página tem o CSS em linha');
+  const rules = cssRules(style[1]);
+  const own = rules.find((r) => r.selector === ':root');
+  const tokens = [...own.body.matchAll(/(--[\w-]+):\s*([^;]+);/g)];
+  assert.ok(tokens.length > 0, 'a página declara os tokens que usa');
+  for (const [, name, value] of tokens) {
+    const original = root.body.match(new RegExp('(?:^|\\s)' + name + ':\\s*([^;]+);'));
+    assert.ok(original, name + ' não existe no :root de src/Styles.html');
+    assert.strictEqual(value.trim(), original[1].trim(), name + ' difere do :root de src/Styles.html');
+  }
+  for (const rule of rules.filter((r) => r.selector !== ':root')) {
+    assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(/.test(rule.body), rule.selector + ' tem cor escrita por extenso');
+    for (const v of rule.body.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      assert.ok(tokens.some(([, name]) => name === v[1]), rule.selector + ' usa ' + v[1] + ', que a página não declara');
+    }
+    for (const m of rule.body.matchAll(/font-size:\s*([0-9.]+)px/g)) {
+      assert.ok(Number(m[1]) >= 12, rule.selector + ' tem font-size ' + m[1] + 'px');
+    }
+  }
+});
+
 test('nota VIS-03 substituída pela decisão do usuário sobre movimento', () => {
   const css = readSrc('src/Styles.html');
   assert.ok(!css.includes('VIS-03'), 'a nota VIS-03 sai');

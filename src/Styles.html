@@ -251,6 +251,27 @@
     color: var(--text-muted);
   }
 
+  /* Link da política de privacidade (pages/privacidade.html), discreto, no rodapé do cartão:
+     sublinhado, 5,85:1 sobre branco e 44 px de toque; a margem negativa devolve ao cartão
+     o espaço que a área de toque acrescenta embaixo. */
+  .login-links {
+    margin: 4px 0 -12px;
+    font-size: 13px;
+  }
+
+  .login-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .login-links a:hover {
+    color: var(--navy);
+  }
+
   /* ==================== Banner de Demonstração Local ==================== */
   /* Faixa âmbar, como a .hint-box do hub: aviso visível, sem competir com a casca */
   .demo-banner {

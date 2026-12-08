@@ -5,6 +5,9 @@ const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'dist');
 const WEBAPP_URL_PREFIX = 'https://script.google.com/macros/s/';
 const WEBAPP_URL_SUFFIX = '/exec';
+// Arquivos de pages/ copiados como estão para dist/. A política de privacidade é uma página
+// pública e autônoma: o Google pede o link dela na tela de consentimento.
+const PAGES_FILES = ['access.js', 'manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.png', 'privacidade.html'];
 
 /**
  * Configuração pública da versão instalável: o ID do cliente do login do Google e o
@@ -54,15 +57,15 @@ function buildPages(env) {
   fs.mkdirSync(output, { recursive: true });
   fs.writeFileSync(path.join(output, 'index.html'), html);
   fs.writeFileSync(path.join(output, 'config.js'), configScript(config));
-  for (const name of ['access.js', 'manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.png']) {
+  for (const name of PAGES_FILES) {
     fs.copyFileSync(path.join(__dirname, name), path.join(output, name));
   }
 }
 
-// Os testes só importam buildConfig e configScript: dist/ é gravado apenas por `npm run build:pages`.
+// Os testes só importam buildConfig, configScript e PAGES_FILES: dist/ é gravado apenas por `npm run build:pages`.
 if (require.main === module) {
   buildPages(process.env);
   console.log('Agenda gerada em dist/');
 }
 
-module.exports = { buildConfig, configScript };
+module.exports = { buildConfig, configScript, PAGES_FILES };
